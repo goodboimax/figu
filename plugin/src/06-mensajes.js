@@ -8,7 +8,7 @@ async function atiende(o) {
     else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
   } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
 }
-figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
+figma.showUI(__html__, { width: 360, height: 520, themeColors: true });
 figma.skipInvisibleInstanceChildren = false;
 figma.on("currentpagechange", () => { vigila(); panel(); });
 try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
@@ -17,6 +17,17 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
+  if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
+  if (m.tipo === "enfoca") {
+    const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
+    Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
+      const vivos = ns.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT" && paginaDe(n) === figma.currentPage);
+      if (!vivos.length) return;
+      try { figma.currentPage.selection = vivos; } catch (_) {}
+      try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
+    }).catch(() => {});
+    return;
+  }
   if (m.tipo === "orden") {
     if (m.vence && Date.now() > m.vence) return manda({ tipo: "fin", id: m.id, r: { ok: false, error: { codigo: "VENCIDA", texto: "La orden llegó tarde y no se ejecutó." } } });
     if (LECTURA[m.accion]) atiende(m); else turno = turno.then(() => atiende(m));

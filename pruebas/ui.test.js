@@ -19,7 +19,7 @@ function creaDOM() {
     }
   }
   const root = new El("body");
-  for (const [tag, id] of [["header", "cab"], ["span", "txt"], ["button", "otra"], ["input", "directo"], ["div", "lista"], ["div", "vacio"], ["p", "ayuda"]]) root.append(new El(tag, id));
+  for (const [tag, id] of [["header", "cab"], ["span", "txt"], ["button", "otra"], ["input", "directo"], ["input", "seguir"], ["div", "lista"], ["div", "vacio"], ["p", "ayuda"]]) root.append(new El(tag, id));
   const document = {
     hidden: false,
     createElement: (t) => new El(t),
@@ -128,4 +128,33 @@ test("ui.html: tarjetas con >200 cambios permiten expandir y ver todos", () => {
   verMas.onclick();
   const ul2 = ui.root.querySelector("#lista").findAll((n) => n.tagName === "UL")[0];
   assert.equal(ul2.children.length, 250);
+});
+
+test("ui.html: slider Antes/Después visual, tour Spotlight y clic en capa envían enfoca sin filtrar visual al puente", () => {
+  const clave = "e".repeat(48), ui = montaUI(clave);
+  ui.enviaDePlugin({
+    tipo: "panel", directo: false, seguir: true, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0",
+    tarjetas: [
+      { id: "v1", tipo: "codigo", titulo: "Arreglo visual", estado: "por_confirmar", tocadas: [{ id: "1:2", nombre: "Título" }, { id: "1:3", nombre: "Botón" }] },
+      { id: "v0", tipo: "cambios", titulo: "Pendiente", estado: "lista", total: 1, lineas: [{ id: "1:2", que: "cambia", nombre: "Título", campo: "texto", antes: "A", despues: "B" }] },
+    ],
+  });
+  // Enviar visual antes/después: debe renderizar slider + botón "Ver antes" y jamás salir por WS
+  ui.enviaDePlugin({ tipo: "visual", id: "v1", antes: { id: "1:1", nombre: "Pantalla", src: "data:image/png;base64,AAA" }, despues: { id: "1:1", nombre: "Pantalla", src: "data:image/png;base64,BBB" } });
+  const imgs = ui.root.querySelector("#lista").findAll((n) => n.tagName === "IMG");
+  assert.equal(imgs.length, 2);
+  const range = ui.root.querySelector("#lista").findAll((n) => n.tagName === "INPUT" && n.type === "range")[0];
+  assert.ok(range, "debe renderizar slider de comparación");
+  range.value = "25"; range.oninput();
+  assert.equal(imgs[1].style.clipPath, "inset(0 75% 0 0)");
+  // Botón Siguiente del tour Spotlight envía enfoca con el segundo id
+  const botones = ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON");
+  botones.find((b) => b.textContent === "→").onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", id: "1:3" });
+  botones.find((b) => b.textContent === "Todo").onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", ids: ["1:2", "1:3"] });
+  // Clic en una fila de lista enfoca esa capa en Figma
+  const li = ui.root.querySelector("#lista").findAll((n) => n.tagName === "LI")[0];
+  li.onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", id: "1:2" });
 });

@@ -5,15 +5,30 @@ header{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;p
 #luz{width:9px;height:9px;border-radius:50%;background:#c4352a;flex:none}.ok #luz{background:#1c7945}
 #txt{flex:1;font-weight:600}
 main{padding:14px 16px 20px}p{margin:0}.sec{color:var(--figma-color-text-secondary,#5c5c5c)}
-#modo{display:flex;gap:9px;align-items:flex-start;margin-bottom:14px;cursor:pointer}#modo input{margin:2px 0 0;width:15px;height:15px;flex:none}
+#modo,#seguirBox{display:flex;gap:8px;align-items:flex-start;cursor:pointer}#modo input,#seguirBox input{margin:2px 0 0;width:15px;height:15px;flex:none}
+.controles{display:grid;gap:8px;margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--figma-color-bg-secondary,#f6f6f6)}
 #vacio{padding:26px 0;text-align:center}
 .t{padding:14px 0;border-top:1px solid var(--figma-color-border,#ddd)}.t:first-child{border-top:0;padding-top:2px}
 .t h2{font-size:13px;margin:0;font-weight:700}.t.vieja h2{font-weight:500}
 .nota{margin-top:6px;font-weight:500}
 ul{list-style:none;margin:10px 0 0;padding:0;max-height:210px;overflow:auto}
-li{padding:6px 0;border-top:1px solid var(--figma-color-border,#eee);overflow-wrap:anywhere}li:first-child{border:0}
+li{padding:6px 4px;border-top:1px solid var(--figma-color-border,#eee);overflow-wrap:anywhere;border-radius:6px}li:first-child{border:0}
+li.clic{cursor:pointer}li.clic:hover{background:var(--figma-color-bg-secondary,#f5f5f5)}
 li b{font-weight:600}del{color:var(--figma-color-text-secondary,#5c5c5c)}ins{text-decoration:none;font-weight:600}
 .m{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid var(--figma-color-border,#999);vertical-align:-1px;margin-right:4px}
+.vis{margin-top:10px;border:1px solid var(--figma-color-border,#ddd);border-radius:10px;overflow:hidden;background:var(--figma-color-bg-secondary,#f5f5f5)}
+.vis-caja{position:relative;cursor:pointer;line-height:0;background:repeating-conic-gradient(#0001 0 25%,transparent 0 50%) 0/12px 12px}
+.vis-caja img{display:block;width:100%;max-height:190px;object-fit:contain;user-select:none;pointer-events:none}
+.vis-antes{position:absolute;inset:0;width:100%;height:100%;clip-path:inset(0 50% 0 0)}
+.vis-linea{position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--figma-color-bg-brand,#0b6bcb);pointer-events:none;box-shadow:0 0 0 1px #fff9}
+.vis-tag{position:absolute;top:6px;font:600 10px/1 Inter,system-ui,sans-serif;padding:3px 6px;border-radius:99px;background:#000a;color:#fff;pointer-events:none}
+.vis-tag.a{left:6px}.vis-tag.d{right:6px}
+.vis-bar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--figma-color-bg,#fff);border-top:1px solid var(--figma-color-border,#eee)}
+.vis-bar input[type=range]{flex:1;accent-color:var(--figma-color-bg-brand,#0b6bcb);margin:0}
+.vis-bar button{min-height:26px;padding:0 9px;font-size:11px;border-radius:6px}
+.tour{display:flex;align-items:center;gap:6px;margin-top:10px;padding:6px 8px;border-radius:8px;background:var(--figma-color-bg-secondary,#f5f5f5)}
+.tour .tour-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.tour button{min-height:26px;padding:0 8px;font-size:12px;border-radius:6px}
 details{margin-top:9px}summary{cursor:pointer}pre{margin:8px 0 0;padding:10px;max-height:190px;overflow:auto;border-radius:8px;background:var(--figma-color-bg-secondary,#f5f5f5);font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .b{display:flex;gap:8px;margin-top:12px}button{font:inherit;font-weight:600;min-height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--figma-color-border,#bbb);background:none;color:inherit;cursor:pointer}
 button.p{flex:1;background:var(--figma-color-bg-brand,#0b6bcb);color:var(--figma-color-text-onbrand,#fff);border-color:transparent}button:disabled{opacity:.5;cursor:default}
@@ -21,12 +36,15 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 .barra{height:4px;border-radius:2px;margin-top:10px;background:var(--figma-color-bg-secondary,#eee);overflow:hidden}.barra i{display:block;height:100%;background:var(--figma-color-text,#111);width:20%}
 </style>
 <header id="cab"><span id="luz"></span><span id="txt" role="status">Conectando…</span><button id="otra" hidden>Conectar</button></header>
-<main><label id="modo"><input type="checkbox" id="directo"><span><b>Aplicar sin preguntar</b><br><span class="sec">Dura hasta que cierres el plugin.</span></span></label>
+<main><div class="controles">
+<label id="seguirBox"><input type="checkbox" id="seguir"><span><b>Seguir en vivo (Spotlight)</b><br><span class="sec">La cámara sigue lo que tu IA construye.</span></span></label>
+<label id="modo"><input type="checkbox" id="directo"><span><b>Aplicar sin preguntar</b><br><span class="sec">Dura hasta que cierres el plugin.</span></span></label>
+</div>
 <div id="lista" aria-live="polite"></div>
 <div id="vacio" class="sec"><p>Aquí aparecen los cambios que prepare tu IA.</p><p id="ayuda"></p></div></main>
 <script>
 const CLAVE = "__CLAVE__", PUERTO = 38473, $ = (s) => document.querySelector(s), al = (m) => parent.postMessage({ pluginMessage: m }, "*");
-let ws = null, vivo = false, E = null, intento = 0, reloj = null, avances = {}, codigos = {}, abiertos = new Set(), expandidos = new Set();
+let ws = null, vivo = false, E = null, intento = 0, reloj = null, avances = {}, codigos = {}, visuales = {}, focoIdx = {}, abiertos = new Set(), expandidos = new Set();
 const sesion = Math.random().toString(36).slice(2), pendientes = [];
 // ---------- HMAC-SHA256 en JS puro (funciona incluso en iframes de origen null sin crypto.subtle)
 const K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
@@ -96,10 +114,44 @@ const NOMBRE = { corriendo: "Trabajando…", por_confirmar: "Ya está en el arch
 const plural = (n, u, v) => n + " " + (n === 1 ? u : v);
 function valor(v, campo) { const s = el("span"); if (v === null || v === "") { s.textContent = "nada"; return s; } const txt = v === true ? "sí" : v === false ? "no" : String(v); const h = /^#[0-9a-f]{6}/i.exec(txt); if (h && /relleno|borde/.test(campo)) { const m = el("i", "m"); m.style.background = h[0]; s.append(m); } if (txt.length > 240) s.title = txt; s.append(txt.length > 240 ? txt.slice(0, 240) + "…" : txt); return s; }
 function linea(l) {
-  const li = el("li"); li.append(el("b", "", l.que === "crea" ? "Nuevo: " + l.nombre : l.nombre)); if (l.ruta) li.append(el("span", "sec", " en " + l.ruta)); li.append(el("br"));
+  const li = el("li");
+  if (l.id && String(l.id)[0] !== "$") { li.className = "clic"; li.title = "Clic para ir a esta capa en Figma"; li.onclick = () => al({ tipo: "enfoca", id: l.id }); }
+  li.append(el("b", "", l.que === "crea" ? "Nuevo: " + l.nombre : l.nombre)); if (l.ruta) li.append(el("span", "sec", " en " + l.ruta)); li.append(el("br"));
   if (l.que === "borra") li.append("Se borra (" + l.antes + ")"); else if (l.que === "crea") li.append("Se crea: " + l.campo);
   else { li.append(({ padre: "lugar", letra: "tamaño de letra", separacion: "separación" }[l.campo] || l.campo) + ": "); const a = el("del"), b = el("ins"); a.append(valor(l.antes, l.campo)); b.append(valor(l.despues, l.campo)); li.append(a, " → ", b); }
   if (l.nota) li.append(el("br"), el("span", "sec", l.nota)); return li;
+}
+function vistaVisual(v) {
+  const box = el("div", "vis"), caja = el("div", "vis-caja"), targetId = (v.despues && v.despues.id) || (v.antes && v.antes.id);
+  if (targetId) { caja.title = "Clic para ir a este marco en Figma"; caja.onclick = () => al({ tipo: "enfoca", id: targetId }); }
+  const imgD = el("img"); imgD.src = (v.despues || v.antes).src; imgD.alt = v.despues ? "Después" : "Antes"; caja.append(imgD);
+  if (v.antes && v.despues) {
+    const imgA = el("img", "vis-antes"); imgA.src = v.antes.src; imgA.alt = "Antes";
+    const lin = el("div", "vis-linea");
+    caja.append(imgA, lin, el("span", "vis-tag a", "Antes"), el("span", "vis-tag d", "Después"));
+    const bar = el("div", "vis-bar"), rng = el("input"), hold = el("button", "", "Ver antes");
+    rng.type = "range"; rng.min = "0"; rng.max = "100"; rng.value = "50";
+    const pon = (p) => { imgA.style.clipPath = "inset(0 " + (100 - p) + "% 0 0)"; lin.style.left = p + "%"; };
+    rng.oninput = () => pon(Number(rng.value));
+    hold.onpointerdown = () => pon(100);
+    hold.onpointerup = hold.onpointerleave = () => pon(Number(rng.value));
+    hold.onclick = () => { const nxt = Number(rng.value) > 50 ? 0 : 100; rng.value = String(nxt); pon(nxt); };
+    bar.append(rng, hold); box.append(caja, bar);
+  } else {
+    caja.append(el("span", "vis-tag d", v.despues ? "Nuevo: " + v.despues.nombre : "Antes"));
+    box.append(caja);
+  }
+  return box;
+}
+function vistaTour(t) {
+  const bar = el("div", "tour"), prev = el("button", "", "←"), next = el("button", "", "→"), todo = el("button", "", "Todo"), lbl = el("span", "tour-n");
+  let idx = Math.min(focoIdx[t.id] || 0, t.tocadas.length - 1);
+  const pintaLbl = () => { const it = t.tocadas[idx]; lbl.textContent = (idx + 1) + "/" + t.tocadas.length + " · " + it.nombre; };
+  const salta = (d) => { idx = (idx + d + t.tocadas.length) % t.tocadas.length; focoIdx[t.id] = idx; pintaLbl(); al({ tipo: "enfoca", id: t.tocadas[idx].id }); };
+  prev.title = "Capa anterior"; next.title = "Siguiente capa"; todo.title = "Encuadrar todas las capas tocadas";
+  prev.onclick = () => salta(-1); next.onclick = () => salta(1);
+  todo.onclick = () => al({ tipo: "enfoca", ids: t.tocadas.map((x) => x.id) });
+  pintaLbl(); bar.append(prev, lbl, next, todo); return bar;
 }
 function boton(t, id, texto, tipo, p, no) { const b = el("button", p ? "p" : "", texto); b.disabled = !!no; b.onclick = () => { b.disabled = true; al({ tipo, id }); }; return b; }
 function tarjeta(t) {
@@ -107,6 +159,8 @@ function tarjeta(t) {
   if (t.estado !== "lista") d.append(el("p", "sec", NOMBRE[t.estado]));
   if (t.detalle && t.estado === "lista") d.append(el("p", "sec", t.detalle));
   if (t.resumen) { const r = t.resumen, x = [r.creadas && plural(r.creadas, "capa nueva", "capas nuevas"), r.cambiadas && plural(r.cambiadas, "cambiada", "cambiadas"), r.borradas && plural(r.borradas, "borrada", "borradas")].filter(Boolean); if (x.length) d.append(el("p", "sec", "Detecté " + x.join(", ") + ".")); }
+  if (visuales[t.id] && ["por_confirmar", "hecho"].includes(t.estado)) d.append(vistaVisual(visuales[t.id]));
+  if (t.tocadas && t.tocadas.length && ["por_confirmar", "hecho"].includes(t.estado)) d.append(vistaTour(t));
   if (t.nota) d.append(el("p", "nota", t.nota));
   if (t.estado === "corriendo") { const b = el("div", "barra"), i = el("i"), a = avances[t.id]; if (a) i.style.width = Math.round(Math.max(0, Math.min(1, Number(a.v) || 0)) * 100) + "%"; d.append(el("p", "sec av", a ? a.texto : "")); b.append(i); d.append(b); if (t.tipo === "codigo") { const f = el("div", "b"); f.append(boton(t, t.id, "Cancelar", "suelta", 0, t.nota === "Cancelando…")); d.append(f); } }
   if (t.lineas && t.estado === "lista") {
@@ -134,13 +188,15 @@ function tarjeta(t) {
   if (t.puedeDeshacer && t.estado === "hecho") b.append(boton(t, t.id, "Deshacer", "deshace", 0, no));
   if (b.children.length) d.append(b); return d;
 }
-function pinta() { $("#directo").checked = E.directo; $("#lista").replaceChildren(...E.tarjetas.map(tarjeta)); $("#vacio").hidden = E.tarjetas.length > 0; }
+function pinta() { $("#directo").checked = E.directo; if ($("#seguir")) $("#seguir").checked = !!E.seguir; $("#lista").replaceChildren(...E.tarjetas.map(tarjeta)); $("#vacio").hidden = E.tarjetas.length > 0; }
 $("#directo").onchange = (e) => al({ tipo: "directo", v: e.target.checked });
+if ($("#seguir")) $("#seguir").onchange = (e) => al({ tipo: "seguir", v: e.target.checked });
 onmessage = ({ data }) => {
   const m = data.pluginMessage; if (!m) return;
   if (m.tipo === "cede") { const f = () => al({ tipo: "cedido", n: m.n }); return m.ms ? void setTimeout(f, m.ms) : f(); } // sin ms contesta al tiro (funciona en segundo plano); con ms evita spin-loop en esperas cortas
-  if (m.tipo === "panel") { const primera = !E, cambio = E && (E.archivo !== m.archivo || E.pagina !== m.pagina); E = m; const quedan = new Set(m.tarjetas.filter((t) => ["lista", "corriendo"].includes(t.estado)).map((t) => t.id)); for (const k in codigos) if (!quedan.has(k)) { delete codigos[k]; delete avances[k]; abiertos.delete(k); expandidos.delete(k); } pinta(); if (primera) { if (vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); else conecta(); } else if (cambio && vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); return; }
+  if (m.tipo === "panel") { const primera = !E, cambio = E && (E.archivo !== m.archivo || E.pagina !== m.pagina); E = m; const vivas = new Set(m.tarjetas.map((t) => t.id)); const quedan = new Set(m.tarjetas.filter((t) => ["lista", "corriendo"].includes(t.estado)).map((t) => t.id)); for (const k in codigos) if (!quedan.has(k)) { delete codigos[k]; delete avances[k]; abiertos.delete(k); expandidos.delete(k); } for (const k in visuales) if (!vivas.has(k)) { delete visuales[k]; delete focoIdx[k]; } pinta(); if (primera) { if (vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); else conecta(); } else if (cambio && vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); return; }
   if (m.tipo === "codigo") { codigos[m.id] = m.codigo; return; }
+  if (m.tipo === "visual") { visuales[m.id] = m; if (E) pinta(); return; }
   if (m.tipo === "avance") { avances[m.id] = m; const sec = [...document.querySelectorAll("#lista section.t")].find((x) => x.dataset.id === m.id); if (sec) { const b = sec.querySelector(".barra i"); if (b) b.style.width = Math.round(Math.max(0, Math.min(1, Number(m.v) || 0)) * 100) + "%"; const av = sec.querySelector(".av"); if (av) av.textContent = m.texto; } }
   manda(m);
 };

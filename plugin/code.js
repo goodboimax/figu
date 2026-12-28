@@ -7,12 +7,56 @@ const VERSION = "0.1.0";
 const MAX_NODOS = 400, MAX_TEXTO = 400, MAX_LISTA = 60, MAX_TARJETAS = 12;
 
 let directo = false; // solo la persona lo cambia, y dura hasta cerrar el plugin
+let seguir = false; // spotlight en vivo: sigue con la cámara lo que la IA construye
 let ocupado = null; // título de lo que está corriendo
 const tarjetas = [];
 let porConfirmar = null; // tarjeta de código ya ejecutada que espera Conservar o Descartar
 
 class Falla extends Error { constructor(codigo, texto, extra) { super(texto); this.codigo = codigo; this.extra = extra; } }
 const manda = (m) => figma.ui.postMessage(m);
+
+let ultFoco = 0;
+function enfocaVivo(lista, forzar = false) {
+  if (!seguir && !forzar) return;
+  const ahora = Date.now();
+  if (!forzar && ahora - ultFoco < 900) return;
+  const vivos = lista.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT");
+  if (!vivos.length) return;
+  ultFoco = ahora;
+  try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
+}
+function marcoRaiz(n) {
+  let q = n;
+  while (q && q.parent && q.parent.type !== "PAGE" && q.parent.type !== "DOCUMENT") q = q.parent;
+  return q && !q.removed && q.type !== "PAGE" && q.type !== "DOCUMENT" ? q : null;
+}
+function marcoPrincipal(lista) {
+  const cuenta = new Map();
+  for (const n of lista) {
+    const r = marcoRaiz(n);
+    if (r) cuenta.set(r, (cuenta.get(r) || 0) + 1);
+  }
+  let mejor = null, max = 0;
+  for (const [r, c] of cuenta) if (c > max) { mejor = r; max = c; }
+  return mejor;
+}
+async function capturaVisual(n) {
+  if (!n || n.removed || !("exportAsync" in n)) return null;
+  try {
+    const bytes = await n.exportAsync({ format: "PNG", constraint: { type: "WIDTH", value: 520 } });
+    return { id: n.id, nombre: corta(n.name, 48), src: "data:image/png;base64," + figma.base64Encode(bytes) };
+  } catch (_) { return null; }
+}
+async function listaTocadas(ids) {
+  const res = [], vistos = new Set();
+  for (const id of ids) {
+    if (!id || vistos.has(id) || res.length >= 40) continue;
+    vistos.add(id);
+    const n = await figma.getNodeByIdAsync(id);
+    if (n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT") res.push({ id: n.id, nombre: corta(n.name, 48) });
+  }
+  return res;
+}
 
 // Cede el turno con un mensaje de ida y vuelta. Sin ms contesta al tiro (un timer se congela en segundo plano; idea de figwright, MIT).
 const cedidos = new Map(); let nCede = 0;
@@ -334,6 +378,7 @@ async function ejecutaCambios(t) {
     if (c.dentroDe) { const p = await da(c.dentroDe); t.toco = true; p.appendChild(n); t.escrito.push({ id: n.id, campo: "padre", despues: p.id }); }
     if (c.indice !== undefined) { t.toco = true; const idx = Math.min(c.indice, n.parent.children.length); n.parent.insertChild(idx, n); t.escrito.push({ id: n.id, campo: "indice", despues: Math.min(idx, n.parent.children.length - 1) }); }
     for (const k of Object.keys(CAMPOS)) if (k in c) { if (!sirve(n, k)) throw new Falla("DATO_MALO", n.name + " no tiene “" + k + "”."); t.toco = true; await CAMPOS[k].pone(n, c[k]); t.escrito.push({ id: n.id, campo: k, despues: Array.isArray(c[k]) ? c[k].join(" ") : c[k] }); }
+    enfocaVivo([n]);
   }
   const creados = {}; for (const k in refs) creados[k] = refs[k].id;
   return creados;
@@ -420,7 +465,16 @@ function marcaEdicionHumana() {
 function alCambiar(e) {
   const propios = e.nodeChanges.filter((c) => c.origin !== "REMOTE"); if (!propios.length) return; // lo de otras personas no entra en nuestro deshacer
   ultimoAviso = Date.now();
-  if (observa) { for (const c of propios) { const id = c.id || c.node.id; (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id); } return; }
+  if (observa) {
+    let foco = null;
+    for (const c of propios) {
+      const id = c.id || c.node.id;
+      (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id);
+      if (seguir && c.type !== "DELETE" && c.node && !c.node.removed) foco = c.node;
+    }
+    if (foco) enfocaVivo([foco]);
+    return;
+  }
   marcaEdicionHumana();
 }
 function alCambiarEstilo(e) {
@@ -468,10 +522,10 @@ async function corre(t, registro) {
 
 // === 04-tarjetas.js ===
 // ---------- tarjetas ----------
-const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada"];
+const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada", "tocadas"];
 function panel() {
   while (tarjetas.length > MAX_TARJETAS) { const i = tarjetas.findIndex((t) => !["lista", "corriendo", "por_confirmar"].includes(t.estado)); if (i < 0) break; tarjetas.splice(i, 1); }
-  manda({ tipo: "panel", directo, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") { const borra = t.lineas.filter((l) => l.que === "borra"); v.borrados = borra.length; v.lineas = borra.length ? [...borra, ...t.lineas.filter((l) => l.que !== "borra")] : t.lineas; } } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
+  manda({ tipo: "panel", directo, seguir, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") { const borra = t.lineas.filter((l) => l.que === "borra"); v.borrados = borra.length; v.lineas = borra.length ? [...borra, ...t.lineas.filter((l) => l.que !== "borra")] : t.lineas; } } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
 }
 const fin = (t, r) => { if (t.respondida) return; t.respondida = true; manda({ tipo: "fin", id: t.id, r }); };
 const error = (e, t) => ({ ok: false, error: { codigo: e.codigo || "FALLO", texto: e.message || String(e), donde: t && t.fn && !e.codigo ? donde(e, t.fn.desfase) : undefined, extra: e.extra } });
@@ -503,6 +557,13 @@ async function aplicaCambios(t) {
     t.cache = cache;
   }
   t.recienPlaneado = false;
+  const objAntes = [];
+  for (const c of t.lista) {
+    const ref = c.id || c.dentroDe;
+    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
+  }
+  const marcoAntes = marcoPrincipal(objAntes);
+  const imgAntes = await capturaVisual(marcoAntes);
   empieza(); let creados;
   try { creados = await ejecutaCambios(t); }
   catch (e) {
@@ -512,6 +573,12 @@ async function aplicaCambios(t) {
     const r = error(e); r.error.revertido = volvio; return fin(t, r);
   }
   await asienta(); figma.commitUndo();
+  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
+  t.tocadas = await listaTocadas(idsToc);
+  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean));
+  const imgDesp = await capturaVisual(marcoDesp);
+  if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+  if (seguir && t.tocadas.length) enfocaVivo((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean), true);
   const mal = await comprueba(t);
   t.estado = "hecho"; t.nota = mal.length ? mal.length + (mal.length === 1 ? " cosa no quedó" : " cosas no quedaron") + " como se pidió." : undefined; ultima(t);
   fin(t, { ok: true, estado: "hecho", cambios: t.lineas.length, creados, comprobado: !mal.length, distintos: mal.length ? mal.slice(0, 50) : undefined });
@@ -520,6 +587,8 @@ async function aplicaCambios(t) {
 function recuerda(t) { t.creadas = [...observa.creadas]; t.borradas = [...observa.borradas].filter((x) => !observa.creadas.has(x)); }
 const SIN_VER = (t) => (t.tipo === "codigo" && ((t.resumen && t.resumen.cambiadas) || t.escondido) ? "Dale una mirada: lo que solo cambió no lo puedo comprobar." : undefined);
 async function ejecutaPrograma(t) {
+  const marcoAntes = marcoPrincipal(figma.currentPage.selection || []);
+  const imgAntes = await capturaVisual(marcoAntes);
   const registro = [], t0 = Date.now(); let r, soltado; empieza();
   let termina; const suelta = new Promise((_, ko) => { termina = ko; });
   t.suelta = async () => { // primero se le pide que pare; si en 10 segundos no hace caso, se suelta sin deshacer, porque podría seguir escribiendo
@@ -542,6 +611,15 @@ async function ejecutaPrograma(t) {
   }
   if (observa && observa.estilos) t.escondido = true;
   const c = cuantos(), nada = !(c.creadas + c.borradas + c.cambiadas) && !t.escondido; t.resumen = c; recuerda(t);
+  if (!nada) {
+    const idsToc = [...observa.creadas, ...observa.cambiadas];
+    t.tocadas = await listaTocadas(idsToc);
+    const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
+    const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+    const imgDesp = await capturaVisual(marcoDesp);
+    if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+    if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
+  }
   if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
   if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
   fin(t, { ok: true, estado: t.estado, resultado: r, detectado: c, nota: t.nota, registro: registro.length ? registro : undefined, ms: Date.now() - t0 });
@@ -726,7 +804,7 @@ async function atiende(o) {
     else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
   } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
 }
-figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
+figma.showUI(__html__, { width: 360, height: 520, themeColors: true });
 figma.skipInvisibleInstanceChildren = false;
 figma.on("currentpagechange", () => { vigila(); panel(); });
 try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
@@ -735,6 +813,17 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
+  if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
+  if (m.tipo === "enfoca") {
+    const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
+    Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
+      const vivos = ns.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT" && paginaDe(n) === figma.currentPage);
+      if (!vivos.length) return;
+      try { figma.currentPage.selection = vivos; } catch (_) {}
+      try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
+    }).catch(() => {});
+    return;
+  }
   if (m.tipo === "orden") {
     if (m.vence && Date.now() > m.vence) return manda({ tipo: "fin", id: m.id, r: { ok: false, error: { codigo: "VENCIDA", texto: "La orden llegó tarde y no se ejecutó." } } });
     if (LECTURA[m.accion]) atiende(m); else turno = turno.then(() => atiende(m));

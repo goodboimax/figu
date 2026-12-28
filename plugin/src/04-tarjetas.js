@@ -1,8 +1,8 @@
 // ---------- tarjetas ----------
-const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada"];
+const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada", "tocadas"];
 function panel() {
   while (tarjetas.length > MAX_TARJETAS) { const i = tarjetas.findIndex((t) => !["lista", "corriendo", "por_confirmar"].includes(t.estado)); if (i < 0) break; tarjetas.splice(i, 1); }
-  manda({ tipo: "panel", directo, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") { const borra = t.lineas.filter((l) => l.que === "borra"); v.borrados = borra.length; v.lineas = borra.length ? [...borra, ...t.lineas.filter((l) => l.que !== "borra")] : t.lineas; } } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
+  manda({ tipo: "panel", directo, seguir, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") { const borra = t.lineas.filter((l) => l.que === "borra"); v.borrados = borra.length; v.lineas = borra.length ? [...borra, ...t.lineas.filter((l) => l.que !== "borra")] : t.lineas; } } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
 }
 const fin = (t, r) => { if (t.respondida) return; t.respondida = true; manda({ tipo: "fin", id: t.id, r }); };
 const error = (e, t) => ({ ok: false, error: { codigo: e.codigo || "FALLO", texto: e.message || String(e), donde: t && t.fn && !e.codigo ? donde(e, t.fn.desfase) : undefined, extra: e.extra } });
@@ -34,6 +34,13 @@ async function aplicaCambios(t) {
     t.cache = cache;
   }
   t.recienPlaneado = false;
+  const objAntes = [];
+  for (const c of t.lista) {
+    const ref = c.id || c.dentroDe;
+    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
+  }
+  const marcoAntes = marcoPrincipal(objAntes);
+  const imgAntes = await capturaVisual(marcoAntes);
   empieza(); let creados;
   try { creados = await ejecutaCambios(t); }
   catch (e) {
@@ -43,6 +50,12 @@ async function aplicaCambios(t) {
     const r = error(e); r.error.revertido = volvio; return fin(t, r);
   }
   await asienta(); figma.commitUndo();
+  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
+  t.tocadas = await listaTocadas(idsToc);
+  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean));
+  const imgDesp = await capturaVisual(marcoDesp);
+  if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+  if (seguir && t.tocadas.length) enfocaVivo((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean), true);
   const mal = await comprueba(t);
   t.estado = "hecho"; t.nota = mal.length ? mal.length + (mal.length === 1 ? " cosa no quedó" : " cosas no quedaron") + " como se pidió." : undefined; ultima(t);
   fin(t, { ok: true, estado: "hecho", cambios: t.lineas.length, creados, comprobado: !mal.length, distintos: mal.length ? mal.slice(0, 50) : undefined });
@@ -51,6 +64,8 @@ async function aplicaCambios(t) {
 function recuerda(t) { t.creadas = [...observa.creadas]; t.borradas = [...observa.borradas].filter((x) => !observa.creadas.has(x)); }
 const SIN_VER = (t) => (t.tipo === "codigo" && ((t.resumen && t.resumen.cambiadas) || t.escondido) ? "Dale una mirada: lo que solo cambió no lo puedo comprobar." : undefined);
 async function ejecutaPrograma(t) {
+  const marcoAntes = marcoPrincipal(figma.currentPage.selection || []);
+  const imgAntes = await capturaVisual(marcoAntes);
   const registro = [], t0 = Date.now(); let r, soltado; empieza();
   let termina; const suelta = new Promise((_, ko) => { termina = ko; });
   t.suelta = async () => { // primero se le pide que pare; si en 10 segundos no hace caso, se suelta sin deshacer, porque podría seguir escribiendo
@@ -73,6 +88,15 @@ async function ejecutaPrograma(t) {
   }
   if (observa && observa.estilos) t.escondido = true;
   const c = cuantos(), nada = !(c.creadas + c.borradas + c.cambiadas) && !t.escondido; t.resumen = c; recuerda(t);
+  if (!nada) {
+    const idsToc = [...observa.creadas, ...observa.cambiadas];
+    t.tocadas = await listaTocadas(idsToc);
+    const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
+    const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+    const imgDesp = await capturaVisual(marcoDesp);
+    if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+    if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
+  }
   if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
   if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
   fin(t, { ok: true, estado: t.estado, resultado: r, detectado: c, nota: t.nota, registro: registro.length ? registro : undefined, ms: Date.now() - t0 });

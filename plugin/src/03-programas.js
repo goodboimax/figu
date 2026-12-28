@@ -41,7 +41,16 @@ function marcaEdicionHumana() {
 function alCambiar(e) {
   const propios = e.nodeChanges.filter((c) => c.origin !== "REMOTE"); if (!propios.length) return; // lo de otras personas no entra en nuestro deshacer
   ultimoAviso = Date.now();
-  if (observa) { for (const c of propios) { const id = c.id || c.node.id; (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id); } return; }
+  if (observa) {
+    let foco = null;
+    for (const c of propios) {
+      const id = c.id || c.node.id;
+      (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id);
+      if (seguir && c.type !== "DELETE" && c.node && !c.node.removed) foco = c.node;
+    }
+    if (foco) enfocaVivo([foco]);
+    return;
+  }
   marcaEdicionHumana();
 }
 function alCambiarEstilo(e) {

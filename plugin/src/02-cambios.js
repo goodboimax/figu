@@ -101,6 +101,7 @@ async function ejecutaCambios(t) {
     if (c.dentroDe) { const p = await da(c.dentroDe); t.toco = true; p.appendChild(n); t.escrito.push({ id: n.id, campo: "padre", despues: p.id }); }
     if (c.indice !== undefined) { t.toco = true; const idx = Math.min(c.indice, n.parent.children.length); n.parent.insertChild(idx, n); t.escrito.push({ id: n.id, campo: "indice", despues: Math.min(idx, n.parent.children.length - 1) }); }
     for (const k of Object.keys(CAMPOS)) if (k in c) { if (!sirve(n, k)) throw new Falla("DATO_MALO", n.name + " no tiene “" + k + "”."); t.toco = true; await CAMPOS[k].pone(n, c[k]); t.escrito.push({ id: n.id, campo: k, despues: Array.isArray(c[k]) ? c[k].join(" ") : c[k] }); }
+    enfocaVivo([n]);
   }
   const creados = {}; for (const k in refs) creados[k] = refs[k].id;
   return creados;

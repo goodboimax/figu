@@ -237,3 +237,24 @@ test("stylechange manual bloquea Descartar y en programa marca escondido (por_co
   assert.equal(de(m, p2).estado, "por_confirmar", "un cambio de estilo en programa debe ofrecer Conservar/Descartar");
   await m.aprieta(p2, "descarta", "descartado");
 });
+
+test("spotlight en vivo y capturas visuales Antes/Después + tour de capas tocadas", async () => {
+  const m = base();
+  let enfocados = [];
+  m.figma.viewport.scrollAndZoomIntoView = (l) => enfocados.push(l.map((n) => n.id));
+  m.dile({ tipo: "seguir", v: true });
+  assert.equal(m.panel().seguir, true);
+  const id = await m.orden("cambios", { cambios: [{ id: m.texto.id, texto: "Visual!" }] });
+  await m.aprieta(id, "aplica", "hecho");
+  const vis = m.ventana.find((x) => x.tipo === "visual" && x.id === id);
+  assert.ok(vis && vis.antes && vis.despues, "debe emitir captura visual antes y después");
+  assert.match(vis.antes.src, /^data:image\/png;base64,/);
+  assert.match(vis.despues.src, /^data:image\/png;base64,/);
+  assert.ok(de(m, id).tocadas.some((x) => x.id === m.texto.id), "debe listar capas tocadas para el tour");
+  assert.ok(enfocados.length >= 1, "con seguir activo debe enfocar en vivo");
+  // Mensaje enfoca desde la UI selecciona y centra la capa
+  enfocados = [];
+  m.dile({ tipo: "enfoca", id: m.boton.id });
+  await m.quieto();
+  assert.deepEqual(enfocados.at(-1), [m.boton.id]);
+});
