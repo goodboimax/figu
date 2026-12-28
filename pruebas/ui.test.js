@@ -19,7 +19,7 @@ function creaDOM() {
     }
   }
   const root = new El("body");
-  for (const [tag, id] of [["header", "cab"], ["span", "txt"], ["button", "otra"], ["input", "directo"], ["input", "seguir"], ["div", "lista"], ["div", "vacio"], ["p", "ayuda"]]) root.append(new El(tag, id));
+  for (const [tag, id] of [["header", "cab"], ["span", "txt"], ["button", "otra"], ["input", "directo"], ["input", "seguir"], ["button", "mini"], ["div", "avisoDirecto"], ["button", "apagaDirecto"], ["div", "lista"], ["div", "vacio"], ["p", "ayuda"]]) root.append(new El(tag, id));
   const document = {
     hidden: false,
     createElement: (t) => new El(t),
@@ -117,10 +117,14 @@ test("ui.html: botón No rechaza y botón Aplicar aplica (nunca al revés)", () 
   assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "aplica", id: "t1" });
 });
 
-test("ui.html: tarjetas con >200 cambios permiten expandir y ver todos", () => {
+test("ui.html: tarjetas con >200 cambios permiten expandir desde Para nerds y ver todos", () => {
   const ui = montaUI();
   const lineas = Array.from({ length: 250 }, (_, i) => ({ que: i === 0 ? "borra" : "cambia", nombre: "N" + i, campo: "texto", antes: "a", despues: "b" }));
   ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [{ id: "t2", tipo: "cambios", titulo: "Muchos", estado: "lista", total: 250, borrados: 1, lineas }] });
+  // Por defecto la lista técnica está oculta tras "Para nerds"
+  assert.equal(ui.root.querySelector("#lista").findAll((n) => n.tagName === "UL").length, 0);
+  const btnNerds = ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON").find((b) => /Para nerds/.test(b.textContent));
+  assert.ok(btnNerds); btnNerds.onclick();
   const ul1 = ui.root.querySelector("#lista").findAll((n) => n.tagName === "UL")[0];
   assert.equal(ul1.children.length, 201); // 200 visibles + botón "Ver los 50 cambios restantes"
   const verMas = ul1.children[200].findAll((n) => n.tagName === "BUTTON")[0];
@@ -130,7 +134,7 @@ test("ui.html: tarjetas con >200 cambios permiten expandir y ver todos", () => {
   assert.equal(ul2.children.length, 250);
 });
 
-test("ui.html: slider Antes/Después visual, tour Spotlight y clic en capa envían enfoca sin filtrar visual al puente", () => {
+test("ui.html: slider Antes/Después, tour Spotlight, Para nerds y motivo en No/Descartar", () => {
   const clave = "e".repeat(48), ui = montaUI(clave);
   ui.enviaDePlugin({
     tipo: "panel", directo: false, seguir: true, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0",
@@ -139,22 +143,30 @@ test("ui.html: slider Antes/Después visual, tour Spotlight y clic en capa enví
       { id: "v0", tipo: "cambios", titulo: "Pendiente", estado: "lista", total: 1, lineas: [{ id: "1:2", que: "cambia", nombre: "Título", campo: "texto", antes: "A", despues: "B" }] },
     ],
   });
-  // Enviar visual antes/después: debe renderizar slider + botón "Ver antes" y jamás salir por WS
   ui.enviaDePlugin({ tipo: "visual", id: "v1", antes: { id: "1:1", nombre: "Pantalla", src: "data:image/png;base64,AAA" }, despues: { id: "1:1", nombre: "Pantalla", src: "data:image/png;base64,BBB" } });
   const imgs = ui.root.querySelector("#lista").findAll((n) => n.tagName === "IMG");
   assert.equal(imgs.length, 2);
   const range = ui.root.querySelector("#lista").findAll((n) => n.tagName === "INPUT" && n.type === "range")[0];
-  assert.ok(range, "debe renderizar slider de comparación");
   range.value = "25"; range.oninput();
   assert.equal(imgs[1].style.clipPath, "inset(0 75% 0 0)");
-  // Botón Siguiente del tour Spotlight envía enfoca con el segundo id
+  // Ver antes solo actúa al mantener apretado (sin onclick que lo deje pegado)
+  const hold = ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON").find((b) => b.textContent === "Ver antes");
+  assert.equal(hold.onclick, undefined);
+  hold.onpointerdown(); assert.equal(imgs[1].style.clipPath, "inset(0 0% 0 0)");
+  hold.onpointerup(); assert.equal(imgs[1].style.clipPath, "inset(0 75% 0 0)");
+  // Tour Spotlight
   const botones = ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON");
   botones.find((b) => b.textContent === "→").onclick();
   assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", id: "1:3" });
   botones.find((b) => b.textContent === "Todo").onclick();
   assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", ids: ["1:2", "1:3"] });
-  // Clic en una fila de lista enfoca esa capa en Figma
-  const li = ui.root.querySelector("#lista").findAll((n) => n.tagName === "LI")[0];
-  li.onclick();
+  // Abrir Para nerds en v0 y clicar la capa
+  botones.find((b) => /Para nerds/.test(b.textContent)).onclick();
+  ui.root.querySelector("#lista").findAll((n) => n.tagName === "LI")[0].onclick();
   assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", id: "1:2" });
+  // Escribir motivo y apretar No envía motivo al plugin
+  const inputsMotivo = ui.root.querySelector("#lista").findAll((n) => n.tagName === "INPUT" && n.className === "motivo");
+  inputsMotivo[1].value = "muy oscuro"; inputsMotivo[1].oninput();
+  ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON").find((b) => b.textContent === "No").onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "rechaza", id: "v0", motivo: "muy oscuro" });
 });

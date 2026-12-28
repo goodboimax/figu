@@ -22,6 +22,14 @@ async function aplica(t) { // la persona apretó Aplicar o Ejecutar
   finally { observa = null; ocupado = null; t.cache = undefined; panel(); }
 }
 async function aplicaCambios(t) {
+  // Captura "antes" ANTES de comprobar la huella: si la persona edita durante exportAsync, huella() lo detecta y nunca pisa su trabajo.
+  const objAntes = [];
+  for (const c of t.lista) {
+    const ref = c.id || c.dentroDe;
+    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
+  }
+  const marcoAntes = marcoPrincipal(objAntes);
+  const imgAntes = await capturaVisual(marcoAntes);
   if (!t.recienPlaneado) {
     if (necesitaVars(t.lista)) await cargaVariables();
     const cache = new Map(); let ahora;
@@ -34,30 +42,27 @@ async function aplicaCambios(t) {
     t.cache = cache;
   }
   t.recienPlaneado = false;
-  const objAntes = [];
-  for (const c of t.lista) {
-    const ref = c.id || c.dentroDe;
-    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
-  }
-  const marcoAntes = marcoPrincipal(objAntes);
-  const imgAntes = await capturaVisual(marcoAntes);
   empieza(); let creados;
   try { creados = await ejecutaCambios(t); }
   catch (e) {
     const tocoAlgo = t.toco || (t.escrito && t.escrito.length) || (t.creadas && t.creadas.length) || (observa && (observa.creadas.size || observa.borradas.size || observa.cambiadas.size));
     const volvio = !tocoAlgo || (await volvioTodo(t)) || (await deshaz(t)); // si no alcanzó a cambiar nada, no se deshace: se llevaría lo último de la persona
-    figma.commitUndo(); t.estado = "fallo"; t.nota = e.message + (volvio ? " No quedó ningún cambio." : MEDIAS);
+    figma.commitUndo(); observa = null; t.estado = "fallo"; t.nota = e.message + (volvio ? " No quedó ningún cambio." : MEDIAS);
     const r = error(e); r.error.revertido = volvio; return fin(t, r);
   }
   await asienta(); figma.commitUndo();
-  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
-  t.tocadas = await listaTocadas(idsToc);
-  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean));
-  const imgDesp = await capturaVisual(marcoDesp);
-  if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
-  if (seguir && t.tocadas.length) enfocaVivo((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean), true);
+  // Soltar observa y activar el candado ANTES de exportar la foto "después" para que cualquier edición humana durante exportAsync bloquee Deshacer.
+  observa = null;
   const mal = await comprueba(t);
   t.estado = "hecho"; t.nota = mal.length ? mal.length + (mal.length === 1 ? " cosa no quedó" : " cosas no quedaron") + " como se pidió." : undefined; ultima(t);
+  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
+  t.tocadas = await listaTocadas(idsToc);
+  const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
+  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+  const imgDesp = await capturaVisual(marcoDesp);
+  const parAntes = imgAntes && imgDesp && marcoAntes && marcoDesp && marcoAntes.id === marcoDesp.id ? imgAntes : null;
+  if (parAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: parAntes, despues: imgDesp, esNuevo: !parAntes && !!marcoDesp && (t.creadas || []).includes(marcoDesp.id) });
+  if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
   fin(t, { ok: true, estado: "hecho", cambios: t.lineas.length, creados, comprobado: !mal.length, distintos: mal.length ? mal.slice(0, 50) : undefined });
 }
 // De un programa se sabe qué capas creó y borró, pero no cómo eran las que cambió.
@@ -88,21 +93,26 @@ async function ejecutaPrograma(t) {
   }
   if (observa && observa.estilos) t.escondido = true;
   const c = cuantos(), nada = !(c.creadas + c.borradas + c.cambiadas) && !t.escondido; t.resumen = c; recuerda(t);
+  const idsToc = !nada ? [...observa.creadas, ...observa.cambiadas] : [];
+  const creadasSet = new Set(observa.creadas);
+  if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
+  // Cerrar observa y activar el candado ANTES de exportar la foto "después" para no tragarse ediciones humanas durante exportAsync.
+  if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
+  observa = null;
   if (!nada) {
-    const idsToc = [...observa.creadas, ...observa.cambiadas];
     t.tocadas = await listaTocadas(idsToc);
     const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
-    const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+    const marcoDesp = marcoPrincipal(nodosToc);
     const imgDesp = await capturaVisual(marcoDesp);
-    if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+    // Solo mostrar slider Antes/Después si la foto "antes" corresponde al MISMO marco que el programa tocó de verdad.
+    const parAntes = imgAntes && imgDesp && marcoAntes && marcoDesp && marcoAntes.id === marcoDesp.id ? imgAntes : null;
+    if (parAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: parAntes, despues: imgDesp, esNuevo: !parAntes && !!marcoDesp && creadasSet.has(marcoDesp.id) });
     if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
   }
-  if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
-  if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
   fin(t, { ok: true, estado: t.estado, resultado: r, detectado: c, nota: t.nota, registro: registro.length ? registro : undefined, ms: Date.now() - t0 });
 }
 function ultima(t) { for (const x of tarjetas) x.puedeDeshacer = undefined; if (t) t.puedeDeshacer = true; }
-async function decide(t, conserva) {
+async function decide(t, conserva, motivo) {
   if (porConfirmar !== t || ocupado) return;
   ocupado = t.titulo; panel();
   try {
@@ -111,7 +121,8 @@ async function decide(t, conserva) {
       let bien = true; if (conserva) figma.commitUndo(); else bien = await deshaz(t);
       t.estado = conserva ? "hecho" : bien ? "descartado" : "por_confirmar"; t.nota = !bien ? "No volvió todo a como estaba. Míralo y usa Ctrl+Z, o consérvalo." : conserva ? undefined : SIN_VER(t);
       if (bien) { porConfirmar = null; if (conserva && !t.trabada) ultima(t); t.trabada = undefined; } else t.trabada = true;
-      manda({ tipo: "decision", id: t.id, estado: t.estado });
+      const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
+      manda({ tipo: "decision", id: t.id, estado: t.estado, ...(m ? { motivo: m } : {}) });
     });
   } finally { ocupado = null; panel(); }
 }
@@ -126,7 +137,13 @@ async function deshaceUltima(t) {
     });
   } finally { ocupado = null; panel(); }
 }
-function rechaza(t) { if (t.estado !== "lista") return; t.estado = "rechazado"; fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir." } }); panel(); }
+function rechaza(t, motivo) {
+  if (t.estado !== "lista") return;
+  t.estado = "rechazado";
+  const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
+  fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: m ? "La persona rechazó este cambio: “" + m + "”." : "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir.", ...(m ? { motivo: m } : {}) } });
+  panel();
+}
 
 async function prepara(o) {
   const d = o.datos, t = { id: o.id, titulo: corta(String(d.titulo || (o.accion === "codigo" ? "Programa sin título" : "Cambios")), 90), detalle: d.detalle && corta(String(d.detalle), 400), estado: "lista" };

@@ -15,20 +15,28 @@ let porConfirmar = null; // tarjeta de código ya ejecutada que espera Conservar
 class Falla extends Error { constructor(codigo, texto, extra) { super(texto); this.codigo = codigo; this.extra = extra; } }
 const manda = (m) => figma.ui.postMessage(m);
 
-let ultFoco = 0;
+let ultFoco = 0, ultMarcoFoco = "";
+function marcoRaiz(n) {
+  let q = n;
+  while (q && q.parent && q.parent.type !== "PAGE" && q.parent.type !== "SECTION" && q.parent.type !== "DOCUMENT") q = q.parent;
+  return q && !q.removed && q.type !== "PAGE" && q.type !== "DOCUMENT" ? q : null;
+}
 function enfocaVivo(lista, forzar = false) {
   if (!seguir && !forzar) return;
   const ahora = Date.now();
   if (!forzar && ahora - ultFoco < 900) return;
   const vivos = lista.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT");
   if (!vivos.length) return;
+  if (!forzar) {
+    const m = marcoRaiz(vivos[0]) || vivos[0];
+    if (m.id === ultMarcoFoco) return;
+    ultMarcoFoco = m.id;
+    ultFoco = ahora;
+    try { figma.viewport.scrollAndZoomIntoView([m]); } catch (_) {}
+    return;
+  }
   ultFoco = ahora;
   try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
-}
-function marcoRaiz(n) {
-  let q = n;
-  while (q && q.parent && q.parent.type !== "PAGE" && q.parent.type !== "DOCUMENT") q = q.parent;
-  return q && !q.removed && q.type !== "PAGE" && q.type !== "DOCUMENT" ? q : null;
 }
 function marcoPrincipal(lista) {
   const cuenta = new Map();
@@ -242,20 +250,63 @@ async function lee(d) {
   const capas = []; for (const r of raices) { if (r.type === "PAGE") await r.loadAsync(); capas.push(await baja(r, hondo)); }
   return { total: cuenta, cortado: cortado || undefined, capas };
 }
-async function resumen() { // lo que ya existe, para reutilizarlo en vez de inventar
+async function resumen() { // lo que ya existe en todo el archivo, para reutilizarlo en vez de inventar
   await cargaVariables();
   const p = figma.currentPage, cols = await figma.variables.getLocalVariableCollectionsAsync(), rutas = new Map();
   const valor = (v) => (v && typeof v === "object" ? (v.type === "VARIABLE_ALIAS" ? "var:" + ((nombreVar.get(v.id) || {}).name || v.id) : hex(v) + (v.a !== undefined && v.a < 1 ? "/" + Math.round(v.a * 100) : "")) : v);
   const [pint, let_, efe] = await Promise.all([figma.getLocalPaintStylesAsync(), figma.getLocalTextStylesAsync(), figma.getLocalEffectStylesAsync()]);
-  const comp = await conSalto(false, () => p.findAllWithCriteria({ types: ["COMPONENT"] })); // dentro de una instancia no hay componentes
+  const comp = [];
+  await conSalto(false, async () => {
+    for (const pg of figma.root.children) {
+      if (pg !== p && typeof pg.loadAsync === "function") await pg.loadAsync();
+      for (const n of pg.findAllWithCriteria({ types: ["COMPONENT"] })) comp.push({ n, pg });
+    }
+  });
   return {
     archivo: figma.root.name, pagina: p.name, paginas: figma.root.children.map((x) => ({ id: x.id, nombre: x.name })),
     seleccion: p.selection.slice(0, 20).map((n) => ({ id: n.id, tipo: n.type, nombre: n.name })),
     marcos: p.children.slice(0, MAX_LISTA).map((n) => ({ id: n.id, tipo: n.type, nombre: corta(n.name, 60), caja: [red(n.x), red(n.y), red(n.width), red(n.height)] })), marcosTotal: p.children.length,
-    componentes: comp.slice(0, MAX_LISTA).map((n) => ({ id: n.id, nombre: corta(n.name, 60), ruta: ruta(n, rutas) })), componentesTotal: comp.length,
-    variables: cols.map((c) => ({ coleccion: c.name, modos: c.modes.map((m) => m.name), variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).slice(0, 80).map((v) => ({ nombre: v.name, tipo: v.resolvedType, valores: c.modes.map((m) => valor(v.valuesByMode[m.modeId])) })) })),
+    componentes: comp.slice(0, MAX_LISTA).map(({ n, pg }) => ({ id: n.id, nombre: corta(n.name, 60), ruta: ruta(n, rutas), ...(pg !== p ? { pagina: pg.name } : {}) })), componentesTotal: comp.length,
+    variables: cols.map((c) => ({ coleccion: c.name, modos: c.modes.map((m) => m.name), total: c.variableIds.length, variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).slice(0, 80).map((v) => ({ nombre: v.name, tipo: v.resolvedType, valores: c.modes.map((m) => valor(v.valuesByMode[m.modeId])) })) })),
     estilos: { color: pint.slice(0, MAX_LISTA).map((s) => s.name + " " + color(s.paints)), texto: let_.slice(0, MAX_LISTA).map((s) => s.name + " " + s.fontName.family + "/" + s.fontName.style + " " + s.fontSize), efecto: efe.slice(0, MAX_LISTA).map((s) => s.name) },
   };
+}
+async function tokens(d = {}) { // exporta todas las variables locales sin límite de 80 ni plan Enterprise
+  await cargaVariables();
+  const formato = String(d.formato || "json").toLowerCase();
+  if (!["json", "css"].includes(formato)) throw new Falla("DATO_MALO", "Formato desconocido: " + d.formato + ". Usa json o css.");
+  const cols = await figma.variables.getLocalVariableCollectionsAsync();
+  const slug = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "var";
+  const fmtVal = (v, tipo) => {
+    if (v && typeof v === "object") {
+      if (v.type === "VARIABLE_ALIAS") { const ref = nombreVar.get(v.id); return formato === "css" ? `var(--${slug(ref ? ref.name : v.id)})` : "var:" + (ref ? ref.name : v.id); }
+      const c = hex(v);
+      if (v.a !== undefined && v.a < 1) return formato === "css" ? `rgba(${Math.round(v.r * 255)}, ${Math.round(v.g * 255)}, ${Math.round(v.b * 255)}, ${red(v.a)})` : c + "/" + Math.round(v.a * 100);
+      return c;
+    }
+    if (formato === "css" && tipo === "FLOAT" && typeof v === "number") return v + "px";
+    return v;
+  };
+  const colecciones = cols.map((c) => ({
+    coleccion: c.name,
+    modos: c.modes.map((m) => m.name),
+    variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).map((v) => ({
+      nombre: v.name,
+      css: "--" + slug(v.name),
+      tipo: v.resolvedType,
+      valores: Object.fromEntries(c.modes.map((m) => [m.name, fmtVal(v.valuesByMode[m.modeId], v.resolvedType)])),
+    })),
+  }));
+  if (formato === "json") return { archivo: figma.root.name, formato: "json", colecciones };
+  const bloques = [];
+  for (const col of colecciones) {
+    col.modos.forEach((modo, i) => {
+      const sel = i === 0 ? ":root" : `[data-mode="${slug(modo)}"]`;
+      const lineas = col.variables.map((v) => `  ${v.css}: ${v.valores[modo]};`);
+      if (lineas.length) bloques.push(`/* ${col.coleccion} · ${modo} */\n${sel} {\n${lineas.join("\n")}\n}`);
+    });
+  }
+  return { archivo: figma.root.name, formato: "css", css: bloques.join("\n\n") };
 }
 async function foto(d) {
   const l = await nodos([].concat(d.id || "seleccion")), formato = String(d.formato || "png").toUpperCase(), fotos = [];
@@ -545,6 +596,14 @@ async function aplica(t) { // la persona apretó Aplicar o Ejecutar
   finally { observa = null; ocupado = null; t.cache = undefined; panel(); }
 }
 async function aplicaCambios(t) {
+  // Captura "antes" ANTES de comprobar la huella: si la persona edita durante exportAsync, huella() lo detecta y nunca pisa su trabajo.
+  const objAntes = [];
+  for (const c of t.lista) {
+    const ref = c.id || c.dentroDe;
+    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
+  }
+  const marcoAntes = marcoPrincipal(objAntes);
+  const imgAntes = await capturaVisual(marcoAntes);
   if (!t.recienPlaneado) {
     if (necesitaVars(t.lista)) await cargaVariables();
     const cache = new Map(); let ahora;
@@ -557,30 +616,27 @@ async function aplicaCambios(t) {
     t.cache = cache;
   }
   t.recienPlaneado = false;
-  const objAntes = [];
-  for (const c of t.lista) {
-    const ref = c.id || c.dentroDe;
-    if (ref && String(ref)[0] !== "$") { const n = await figma.getNodeByIdAsync(String(ref)); if (n) objAntes.push(n); }
-  }
-  const marcoAntes = marcoPrincipal(objAntes);
-  const imgAntes = await capturaVisual(marcoAntes);
   empieza(); let creados;
   try { creados = await ejecutaCambios(t); }
   catch (e) {
     const tocoAlgo = t.toco || (t.escrito && t.escrito.length) || (t.creadas && t.creadas.length) || (observa && (observa.creadas.size || observa.borradas.size || observa.cambiadas.size));
     const volvio = !tocoAlgo || (await volvioTodo(t)) || (await deshaz(t)); // si no alcanzó a cambiar nada, no se deshace: se llevaría lo último de la persona
-    figma.commitUndo(); t.estado = "fallo"; t.nota = e.message + (volvio ? " No quedó ningún cambio." : MEDIAS);
+    figma.commitUndo(); observa = null; t.estado = "fallo"; t.nota = e.message + (volvio ? " No quedó ningún cambio." : MEDIAS);
     const r = error(e); r.error.revertido = volvio; return fin(t, r);
   }
   await asienta(); figma.commitUndo();
-  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
-  t.tocadas = await listaTocadas(idsToc);
-  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean));
-  const imgDesp = await capturaVisual(marcoDesp);
-  if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
-  if (seguir && t.tocadas.length) enfocaVivo((await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean), true);
+  // Soltar observa y activar el candado ANTES de exportar la foto "después" para que cualquier edición humana durante exportAsync bloquee Deshacer.
+  observa = null;
   const mal = await comprueba(t);
   t.estado = "hecho"; t.nota = mal.length ? mal.length + (mal.length === 1 ? " cosa no quedó" : " cosas no quedaron") + " como se pidió." : undefined; ultima(t);
+  const idsToc = [...new Set([...(t.escrito || []).map((x) => x.id), ...(t.creadas || [])])];
+  t.tocadas = await listaTocadas(idsToc);
+  const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
+  const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+  const imgDesp = await capturaVisual(marcoDesp);
+  const parAntes = imgAntes && imgDesp && marcoAntes && marcoDesp && marcoAntes.id === marcoDesp.id ? imgAntes : null;
+  if (parAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: parAntes, despues: imgDesp, esNuevo: !parAntes && !!marcoDesp && (t.creadas || []).includes(marcoDesp.id) });
+  if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
   fin(t, { ok: true, estado: "hecho", cambios: t.lineas.length, creados, comprobado: !mal.length, distintos: mal.length ? mal.slice(0, 50) : undefined });
 }
 // De un programa se sabe qué capas creó y borró, pero no cómo eran las que cambió.
@@ -611,21 +667,26 @@ async function ejecutaPrograma(t) {
   }
   if (observa && observa.estilos) t.escondido = true;
   const c = cuantos(), nada = !(c.creadas + c.borradas + c.cambiadas) && !t.escondido; t.resumen = c; recuerda(t);
+  const idsToc = !nada ? [...observa.creadas, ...observa.cambiadas] : [];
+  const creadasSet = new Set(observa.creadas);
+  if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
+  // Cerrar observa y activar el candado ANTES de exportar la foto "después" para no tragarse ediciones humanas durante exportAsync.
+  if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
+  observa = null;
   if (!nada) {
-    const idsToc = [...observa.creadas, ...observa.cambiadas];
     t.tocadas = await listaTocadas(idsToc);
     const nodosToc = (await Promise.all(t.tocadas.slice(0, 12).map((x) => figma.getNodeByIdAsync(x.id)))).filter(Boolean);
-    const marcoDesp = (marcoAntes && !marcoAntes.removed) ? marcoAntes : marcoPrincipal(nodosToc);
+    const marcoDesp = marcoPrincipal(nodosToc);
     const imgDesp = await capturaVisual(marcoDesp);
-    if (imgAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: imgAntes, despues: imgDesp });
+    // Solo mostrar slider Antes/Después si la foto "antes" corresponde al MISMO marco que el programa tocó de verdad.
+    const parAntes = imgAntes && imgDesp && marcoAntes && marcoDesp && marcoAntes.id === marcoDesp.id ? imgAntes : null;
+    if (parAntes || imgDesp) manda({ tipo: "visual", id: t.id, antes: parAntes, despues: imgDesp, esNuevo: !parAntes && !!marcoDesp && creadasSet.has(marcoDesp.id) });
     if (seguir && nodosToc.length) enfocaVivo(nodosToc, true);
   }
-  if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
-  if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }
   fin(t, { ok: true, estado: t.estado, resultado: r, detectado: c, nota: t.nota, registro: registro.length ? registro : undefined, ms: Date.now() - t0 });
 }
 function ultima(t) { for (const x of tarjetas) x.puedeDeshacer = undefined; if (t) t.puedeDeshacer = true; }
-async function decide(t, conserva) {
+async function decide(t, conserva, motivo) {
   if (porConfirmar !== t || ocupado) return;
   ocupado = t.titulo; panel();
   try {
@@ -634,7 +695,8 @@ async function decide(t, conserva) {
       let bien = true; if (conserva) figma.commitUndo(); else bien = await deshaz(t);
       t.estado = conserva ? "hecho" : bien ? "descartado" : "por_confirmar"; t.nota = !bien ? "No volvió todo a como estaba. Míralo y usa Ctrl+Z, o consérvalo." : conserva ? undefined : SIN_VER(t);
       if (bien) { porConfirmar = null; if (conserva && !t.trabada) ultima(t); t.trabada = undefined; } else t.trabada = true;
-      manda({ tipo: "decision", id: t.id, estado: t.estado });
+      const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
+      manda({ tipo: "decision", id: t.id, estado: t.estado, ...(m ? { motivo: m } : {}) });
     });
   } finally { ocupado = null; panel(); }
 }
@@ -649,7 +711,13 @@ async function deshaceUltima(t) {
     });
   } finally { ocupado = null; panel(); }
 }
-function rechaza(t) { if (t.estado !== "lista") return; t.estado = "rechazado"; fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir." } }); panel(); }
+function rechaza(t, motivo) {
+  if (t.estado !== "lista") return;
+  t.estado = "rechazado";
+  const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
+  fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: m ? "La persona rechazó este cambio: “" + m + "”." : "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir.", ...(m ? { motivo: m } : {}) } });
+  panel();
+}
 
 async function prepara(o) {
   const d = o.datos, t = { id: o.id, titulo: corta(String(d.titulo || (o.accion === "codigo" ? "Programa sin título" : "Cambios")), 90), detalle: d.detalle && corta(String(d.detalle), 400), estado: "lista" };
@@ -795,7 +863,7 @@ const esAncestro = (a, n) => { let q = n.parent; while (q) { if (q === a) return
 
 // === 06-mensajes.js ===
 // ---------- mensajes ----------
-const LECTURA = { leer: lee, resumen, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
+const LECTURA = { leer: lee, resumen, tokens, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
 let turno = Promise.resolve();
 async function atiende(o) {
   try {
@@ -814,12 +882,12 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
   if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
+  if (m.tipo === "mini") { try { figma.ui.resize(360, m.v ? 52 : 520); } catch (_) {} return; }
   if (m.tipo === "enfoca") {
     const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
     Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
       const vivos = ns.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT" && paginaDe(n) === figma.currentPage);
       if (!vivos.length) return;
-      try { figma.currentPage.selection = vivos; } catch (_) {}
       try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
     }).catch(() => {});
     return;
@@ -832,5 +900,5 @@ figma.ui.onmessage = (m) => {
   const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
   if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
   if (ocupado) return;
-  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t, m.motivo), conserva: () => decide(t, true), descarta: () => decide(t, false, m.motivo), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
 };

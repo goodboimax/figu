@@ -252,9 +252,41 @@ test("spotlight en vivo y capturas visuales Antes/Después + tour de capas tocad
   assert.match(vis.despues.src, /^data:image\/png;base64,/);
   assert.ok(de(m, id).tocadas.some((x) => x.id === m.texto.id), "debe listar capas tocadas para el tour");
   assert.ok(enfocados.length >= 1, "con seguir activo debe enfocar en vivo");
-  // Mensaje enfoca desde la UI selecciona y centra la capa
+  // Mensaje enfoca desde la UI centra la capa sin pisar la selección del usuario
+  m.figma.currentPage.selection = [m.marco];
   enfocados = [];
   m.dile({ tipo: "enfoca", id: m.boton.id });
   await m.quieto();
   assert.deepEqual(enfocados.at(-1), [m.boton.id]);
+  assert.deepEqual(m.figma.currentPage.selection, [m.marco], "enfoca no debe cambiar la selección");
+});
+
+test("exportAsync lento nunca pisa ediciones humanas ni las borra al descartar", async () => {
+  const m = base();
+  // Caso 1: edición humana ocurre mientras se toma la foto "antes" -> huella() lo detecta y no pisa
+  const origExp = m.marco.exportAsync;
+  m.marco.exportAsync = async (o) => { m.texto.x = 777; return origExp.call(m.marco, o); };
+  const id1 = await m.orden("cambios", { cambios: [{ id: m.texto.id, x: 99 }] });
+  m.dile({ tipo: "aplica", id: id1 });
+  await m.hasta(() => de(m, id1) && de(m, id1).nota && de(m, id1).estado === "lista" && de(m, id1), "nota cambio");
+  assert.equal(m.texto.x, 777, "no debe pisar edición hecha durante exportAsync antes");
+  m.marco.exportAsync = origExp;
+  // Caso 2: edición humana ocurre durante foto "después" de un programa -> traba Descartar
+  const id2 = await m.orden("codigo", { codigo: `const n = await ayuda.nodo("${m.texto.id}"); n.x = 88;` });
+  m.marco.exportAsync = async (o) => { const res = await origExp.call(m.marco, o); m.boton.x = 555; await new Promise((ok) => setTimeout(ok, 25)); return res; };
+  await m.aprieta(id2, "aplica", "por_confirmar");
+  assert.equal(de(m, id2).trabada, true, "edición humana durante foto después debe bloquear Descartar");
+});
+
+test("resumen incluye componentes de otras páginas y tokens exporta JSON/CSS", async () => {
+  const m = base();
+  const otra = new m.N("PAGE", "Sistema"); otra.id = "0:2"; m.todos.set("0:2", otra); m.figma.root.children.push(otra);
+  m.pon("COMPONENT", "Botón Primario", { w: 120, h: 40 }, otra);
+  const res = (await m.orden("resumen")).resultado;
+  assert.equal(res.componentesTotal, 1);
+  assert.equal(res.componentes[0].pagina, "Sistema");
+  const tkCss = (await m.orden("tokens", { formato: "css" })).resultado;
+  assert.match(tkCss.css, /--tinta:\s*#111111;/);
+  const tkJson = (await m.orden("tokens", { formato: "json" })).resultado;
+  assert.equal(tkJson.colecciones[0].variables[0].css, "--tinta");
 });

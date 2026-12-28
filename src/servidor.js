@@ -2,7 +2,7 @@
 import http from "node:http"; import { timingSafeEqual, randomUUID, randomBytes, createHmac } from "node:crypto"; import { appendFileSync, statSync, renameSync } from "node:fs"; import { join } from "node:path";
 import { acepta } from "./ws.js"; import { clave, PUERTO, DATOS, huella, VERSION, VERSION_PLUGIN } from "./comun.js";
 const HUELLA = huella(), CLAVE = clave(), LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]), GUARDA = 200;
-const LECTURA = new Set(["leer", "resumen", "foto", "revisar", "ver"]);
+const LECTURA = new Set(["leer", "resumen", "tokens", "foto", "revisar", "ver"]);
 const plugins = new Map(); // sesión -> conexión
 const ordenes = new Map(); // id -> { estado, r, oyentes }
 const desconectados = new Map(); // sesión -> timer de suelta
@@ -31,7 +31,7 @@ function delPlugin(p, m) {
     anota(`${o.accion} ${o.estado}${cod} ${Date.now() - o.t} ms`);
     if (LECTURA.has(o.accion) && !o.oyentes.length) setTimeout(() => ordenes.delete(o.id), 60000).unref();
   }
-  if (m.tipo === "decision") { o.estado = m.estado; if (o.r) o.r = { ...o.r, estado: m.estado }; }
+  if (m.tipo === "decision") { o.estado = m.estado; if (o.r) o.r = { ...o.r, estado: m.estado, ...(m.motivo ? { motivo: m.motivo } : {}) }; }
   avisa(o);
 }
 // Si el plugin se cerró y no vuelve, lo que estaba pendiente se da por perdido, sin repetirlo.
@@ -86,7 +86,7 @@ async function orden({ id: idCliente, accion, datos, archivo, espera, esperaPlug
   p.con.manda({ tipo: "orden", id, accion, datos: datos || {}, vence: Date.now() + 60000 }); // se manda una sola vez: nunca se reintenta
   return aguarda(o, espera, res);
 }
-function aguarda(o, segundos = 100, res) {
+function aguarda(o, segundos = 100, res, esperaDecision = false) {
   const seg = typeof segundos === "number" && Number.isFinite(segundos) ? segundos : 100;
   return new Promise((ok) => {
     let hecho = false;
@@ -94,6 +94,7 @@ function aguarda(o, segundos = 100, res) {
     const responde = (val) => { if (hecho) return; hecho = true; clearTimeout(tope); quita(); ok(val); };
     const da = () => {
       if (!o.r) return false;
+      if (esperaDecision && o.estado === "por_confirmar") return false;
       if (res && res.destroyed) return true; // cliente cerró: no borramos la lectura por si hace espera
       responde({ orden: o.id, ...o.r });
       if (LECTURA.has(o.accion)) ordenes.delete(o.id);
@@ -137,7 +138,7 @@ async function http_(req, res) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return da(400, falla("DATO_MALO", "Falta un objeto JSON."));
   if (req.url === "/espera") {
     const o = ordenes.get(d.orden);
-    const r = o ? await aguarda(o, d.espera, res) : falla("NO_EXISTE", "No conozco la orden " + d.orden + ". Si el puente se reinició, su tarjeta puede seguir en Figma: míralo antes de repetir.");
+    const r = o ? await aguarda(o, d.espera, res, !!d.decision) : falla("NO_EXISTE", "No conozco la orden " + d.orden + ". Si el puente se reinició, su tarjeta puede seguir en Figma: míralo antes de repetir.");
     return r && da(200, r);
   }
   const r = await orden(d, res);

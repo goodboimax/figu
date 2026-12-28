@@ -157,20 +157,63 @@ async function lee(d) {
   const capas = []; for (const r of raices) { if (r.type === "PAGE") await r.loadAsync(); capas.push(await baja(r, hondo)); }
   return { total: cuenta, cortado: cortado || undefined, capas };
 }
-async function resumen() { // lo que ya existe, para reutilizarlo en vez de inventar
+async function resumen() { // lo que ya existe en todo el archivo, para reutilizarlo en vez de inventar
   await cargaVariables();
   const p = figma.currentPage, cols = await figma.variables.getLocalVariableCollectionsAsync(), rutas = new Map();
   const valor = (v) => (v && typeof v === "object" ? (v.type === "VARIABLE_ALIAS" ? "var:" + ((nombreVar.get(v.id) || {}).name || v.id) : hex(v) + (v.a !== undefined && v.a < 1 ? "/" + Math.round(v.a * 100) : "")) : v);
   const [pint, let_, efe] = await Promise.all([figma.getLocalPaintStylesAsync(), figma.getLocalTextStylesAsync(), figma.getLocalEffectStylesAsync()]);
-  const comp = await conSalto(false, () => p.findAllWithCriteria({ types: ["COMPONENT"] })); // dentro de una instancia no hay componentes
+  const comp = [];
+  await conSalto(false, async () => {
+    for (const pg of figma.root.children) {
+      if (pg !== p && typeof pg.loadAsync === "function") await pg.loadAsync();
+      for (const n of pg.findAllWithCriteria({ types: ["COMPONENT"] })) comp.push({ n, pg });
+    }
+  });
   return {
     archivo: figma.root.name, pagina: p.name, paginas: figma.root.children.map((x) => ({ id: x.id, nombre: x.name })),
     seleccion: p.selection.slice(0, 20).map((n) => ({ id: n.id, tipo: n.type, nombre: n.name })),
     marcos: p.children.slice(0, MAX_LISTA).map((n) => ({ id: n.id, tipo: n.type, nombre: corta(n.name, 60), caja: [red(n.x), red(n.y), red(n.width), red(n.height)] })), marcosTotal: p.children.length,
-    componentes: comp.slice(0, MAX_LISTA).map((n) => ({ id: n.id, nombre: corta(n.name, 60), ruta: ruta(n, rutas) })), componentesTotal: comp.length,
-    variables: cols.map((c) => ({ coleccion: c.name, modos: c.modes.map((m) => m.name), variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).slice(0, 80).map((v) => ({ nombre: v.name, tipo: v.resolvedType, valores: c.modes.map((m) => valor(v.valuesByMode[m.modeId])) })) })),
+    componentes: comp.slice(0, MAX_LISTA).map(({ n, pg }) => ({ id: n.id, nombre: corta(n.name, 60), ruta: ruta(n, rutas), ...(pg !== p ? { pagina: pg.name } : {}) })), componentesTotal: comp.length,
+    variables: cols.map((c) => ({ coleccion: c.name, modos: c.modes.map((m) => m.name), total: c.variableIds.length, variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).slice(0, 80).map((v) => ({ nombre: v.name, tipo: v.resolvedType, valores: c.modes.map((m) => valor(v.valuesByMode[m.modeId])) })) })),
     estilos: { color: pint.slice(0, MAX_LISTA).map((s) => s.name + " " + color(s.paints)), texto: let_.slice(0, MAX_LISTA).map((s) => s.name + " " + s.fontName.family + "/" + s.fontName.style + " " + s.fontSize), efecto: efe.slice(0, MAX_LISTA).map((s) => s.name) },
   };
+}
+async function tokens(d = {}) { // exporta todas las variables locales sin límite de 80 ni plan Enterprise
+  await cargaVariables();
+  const formato = String(d.formato || "json").toLowerCase();
+  if (!["json", "css"].includes(formato)) throw new Falla("DATO_MALO", "Formato desconocido: " + d.formato + ". Usa json o css.");
+  const cols = await figma.variables.getLocalVariableCollectionsAsync();
+  const slug = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "var";
+  const fmtVal = (v, tipo) => {
+    if (v && typeof v === "object") {
+      if (v.type === "VARIABLE_ALIAS") { const ref = nombreVar.get(v.id); return formato === "css" ? `var(--${slug(ref ? ref.name : v.id)})` : "var:" + (ref ? ref.name : v.id); }
+      const c = hex(v);
+      if (v.a !== undefined && v.a < 1) return formato === "css" ? `rgba(${Math.round(v.r * 255)}, ${Math.round(v.g * 255)}, ${Math.round(v.b * 255)}, ${red(v.a)})` : c + "/" + Math.round(v.a * 100);
+      return c;
+    }
+    if (formato === "css" && tipo === "FLOAT" && typeof v === "number") return v + "px";
+    return v;
+  };
+  const colecciones = cols.map((c) => ({
+    coleccion: c.name,
+    modos: c.modes.map((m) => m.name),
+    variables: c.variableIds.map((id) => nombreVar.get(id)).filter(Boolean).map((v) => ({
+      nombre: v.name,
+      css: "--" + slug(v.name),
+      tipo: v.resolvedType,
+      valores: Object.fromEntries(c.modes.map((m) => [m.name, fmtVal(v.valuesByMode[m.modeId], v.resolvedType)])),
+    })),
+  }));
+  if (formato === "json") return { archivo: figma.root.name, formato: "json", colecciones };
+  const bloques = [];
+  for (const col of colecciones) {
+    col.modos.forEach((modo, i) => {
+      const sel = i === 0 ? ":root" : `[data-mode="${slug(modo)}"]`;
+      const lineas = col.variables.map((v) => `  ${v.css}: ${v.valores[modo]};`);
+      if (lineas.length) bloques.push(`/* ${col.coleccion} · ${modo} */\n${sel} {\n${lineas.join("\n")}\n}`);
+    });
+  }
+  return { archivo: figma.root.name, formato: "css", css: bloques.join("\n\n") };
 }
 async function foto(d) {
   const l = await nodos([].concat(d.id || "seleccion")), formato = String(d.formato || "png").toUpperCase(), fotos = [];

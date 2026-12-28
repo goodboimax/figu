@@ -12,20 +12,28 @@ let porConfirmar = null; // tarjeta de código ya ejecutada que espera Conservar
 class Falla extends Error { constructor(codigo, texto, extra) { super(texto); this.codigo = codigo; this.extra = extra; } }
 const manda = (m) => figma.ui.postMessage(m);
 
-let ultFoco = 0;
+let ultFoco = 0, ultMarcoFoco = "";
+function marcoRaiz(n) {
+  let q = n;
+  while (q && q.parent && q.parent.type !== "PAGE" && q.parent.type !== "SECTION" && q.parent.type !== "DOCUMENT") q = q.parent;
+  return q && !q.removed && q.type !== "PAGE" && q.type !== "DOCUMENT" ? q : null;
+}
 function enfocaVivo(lista, forzar = false) {
   if (!seguir && !forzar) return;
   const ahora = Date.now();
   if (!forzar && ahora - ultFoco < 900) return;
   const vivos = lista.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT");
   if (!vivos.length) return;
+  if (!forzar) {
+    const m = marcoRaiz(vivos[0]) || vivos[0];
+    if (m.id === ultMarcoFoco) return;
+    ultMarcoFoco = m.id;
+    ultFoco = ahora;
+    try { figma.viewport.scrollAndZoomIntoView([m]); } catch (_) {}
+    return;
+  }
   ultFoco = ahora;
   try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
-}
-function marcoRaiz(n) {
-  let q = n;
-  while (q && q.parent && q.parent.type !== "PAGE" && q.parent.type !== "DOCUMENT") q = q.parent;
-  return q && !q.removed && q.type !== "PAGE" && q.type !== "DOCUMENT" ? q : null;
 }
 function marcoPrincipal(lista) {
   const cuenta = new Map();

@@ -81,7 +81,7 @@ export async function enciende() {
   return { ok: true };
 }
 
-const LECTURA = new Set(["leer", "resumen", "foto", "revisar", "ver"]);
+const LECTURA = new Set(["leer", "resumen", "tokens", "foto", "revisar", "ver"]);
 const nuevoId = () => (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6)).padEnd(8, "0").slice(0, 8);
 
 async function llama(ruta, datos, { reintenta = true } = {}) {
@@ -114,4 +114,4 @@ export async function orden(accion, datos, { archivo, espera } = {}) {
   const id = nuevoId(), lee = LECTURA.has(accion);
   return llama("/orden", { id, accion, datos, archivo, espera, esperaPlugin: e.nuevo ? 12000 : 0 }, { reintenta: lee });
 }
-export const espera = async (id, segundos) => { const e = await enciende(); return e.ok ? llama("/espera", { orden: id, espera: segundos }) : e; };
+export const espera = async (id, segundos, decision = false) => { const e = await enciende(); return e.ok ? llama("/espera", { orden: id, espera: segundos, ...(decision ? { decision: true } : {}) }) : e; };

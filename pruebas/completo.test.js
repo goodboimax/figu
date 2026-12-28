@@ -125,7 +125,7 @@ test("seguridad: páginas web, claves malas y otros nombres de equipo quedan fue
 test("MCP: herramientas, imagen, pendiente, null seguro y cierre sin cortar respuestas", async () => {
   const m = await abre(), p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), "mcp"], { env }), llega = new Map(); let s = ""; p.stdout.on("data", (d) => { s += d; let i; while ((i = s.indexOf("\n")) >= 0) { const x = JSON.parse(s.slice(0, i)); s = s.slice(i + 1); if (llega.has(x.id)) llega.get(x.id)(x); } });
   let n = 0; const di = (method, params) => new Promise((ok) => { const id = ++n; llega.set(id, ok); p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); }), usa = async (name, a) => (await di("tools/call", { name, arguments: a })).result;
-  assert.equal((await di("initialize", { protocolVersion: "2025-06-18" })).result.serverInfo.name, "figma-mcp-universal"); assert.equal((await di("tools/list")).result.tools.length, 10);
+  assert.equal((await di("initialize", { protocolVersion: "2025-06-18" })).result.serverInfo.name, "figma-mcp-universal"); assert.equal((await di("tools/list")).result.tools.length, 11);
   const f = await usa("figma_foto", { id: m.marco.id }); assert.equal(f.content[1].type, "image");
   const c = await usa("figma_cambios", { titulo: "x", cambios: [{ id: m.texto.id, x: 1 }], espera: 0.2 }); assert.equal(c.isError, false); assert.match(c.content[0].text, /PENDIENTE/);
   assert.equal((await usa("figma_leer", { id: "8:8" })).isError, true); assert.equal((await di("no/existe")).error.code, -32601);
@@ -256,3 +256,17 @@ test("12. Mensajes malos no botan el puente (incluye fin con r:null)", async () 
 test("14. Un JSON con marca BOM, como los que guarda PowerShell", async () => { writeFileSync(join(CASA, "bom.json"), "\uFEFF" + '[{"id":"9:9","x":1}]'); const m = await abre(), r = await figu(["cambios", "bom.json"]); assert.equal(r.j.error.codigo, "NO_EXISTE"); await cierra(m); });
 test("esperar a la persona más de 5 segundos no corta el comando", async () => { const m = await abre(), p = figu(["cambios", "-", "--espera", "20"], JSON.stringify([{ id: m.texto.id, x: 71 }])); const t = await listo(m); await new Promise((ok) => setTimeout(ok, 6500)); m.dile({ tipo: "aplica", id: t.id }); const r = await p; assert.equal(r.c, 0, r.s); assert.equal(m.texto.x, 71); await cierra(m); });
 test("el plugin que se recarga vuelve y la orden lo espera", async () => { const m = await abre(); await cierra(m); const p = figu(["resumen"]); await new Promise((ok) => setTimeout(ok, 700)); const n = await abre("Volvió"), r = await p; assert.equal(r.c, 0, r.s); assert.equal(r.j.resultado.archivo, "Volvió"); await cierra(n); });
+test("figu tokens --formato css y espera --decision con motivo de descarte", async () => {
+  const m = await abre(); m.variable("Primario", "#2563EB");
+  const tk = await figu(["tokens", "--formato", "css"]);
+  assert.equal(tk.c, 0, tk.s); assert.match(tk.j.resultado.css, /--primario:\s*#2563EB;/);
+  const p = figu(["codigo", "-", "--espera", "10"], "figma.createFrame(); return 1");
+  const t = await listo(m); m.dile({ tipo: "aplica", id: t.id });
+  const r = await p; assert.equal(r.j.estado, "por_confirmar");
+  const esp = figu(["espera", r.j.orden, "--decision", "--espera", "5"]);
+  await new Promise((ok) => setTimeout(ok, 150));
+  m.dile({ tipo: "descarta", id: r.j.orden, motivo: "no calza con la marca" });
+  const rDec = await esp;
+  assert.equal(rDec.j.estado, "descartado"); assert.equal(rDec.j.motivo, "no calza con la marca");
+  await cierra(m);
+});

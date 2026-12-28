@@ -1,5 +1,5 @@
 // ---------- mensajes ----------
-const LECTURA = { leer: lee, resumen, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
+const LECTURA = { leer: lee, resumen, tokens, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
 let turno = Promise.resolve();
 async function atiende(o) {
   try {
@@ -18,12 +18,12 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
   if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
+  if (m.tipo === "mini") { try { figma.ui.resize(360, m.v ? 52 : 520); } catch (_) {} return; }
   if (m.tipo === "enfoca") {
     const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
     Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
       const vivos = ns.filter((n) => n && !n.removed && n.type !== "PAGE" && n.type !== "DOCUMENT" && paginaDe(n) === figma.currentPage);
       if (!vivos.length) return;
-      try { figma.currentPage.selection = vivos; } catch (_) {}
       try { figma.viewport.scrollAndZoomIntoView(vivos); } catch (_) {}
     }).catch(() => {});
     return;
@@ -36,5 +36,5 @@ figma.ui.onmessage = (m) => {
   const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
   if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
   if (ocupado) return;
-  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t, m.motivo), conserva: () => decide(t, true), descarta: () => decide(t, false, m.motivo), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
 };
