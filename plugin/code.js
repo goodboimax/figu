@@ -27,15 +27,12 @@ function respirador(base = 250, tope = 2500, mult = 5) {
     if (sigue) sigue();
   };
 }
-let saltos = 0, skipBase = false;
+let saltosSi = 0, saltosNo = 0;
+const ajustaSalto = () => { figma.skipInvisibleInstanceChildren = saltosSi > 0 && saltosNo === 0; };
 async function conSalto(ocultas, fn) {
-  if (ocultas) {
-    const prev = figma.skipInvisibleInstanceChildren;
-    figma.skipInvisibleInstanceChildren = false;
-    try { return await fn(); } finally { figma.skipInvisibleInstanceChildren = saltos > 0 ? true : prev; }
-  }
-  if (saltos++ === 0) { skipBase = figma.skipInvisibleInstanceChildren; figma.skipInvisibleInstanceChildren = true; }
-  try { return await fn(); } finally { if (--saltos === 0) figma.skipInvisibleInstanceChildren = skipBase; }
+  if (ocultas) saltosNo++; else saltosSi++;
+  ajustaSalto();
+  try { return await fn(); } finally { if (ocultas) saltosNo--; else saltosSi--; ajustaSalto(); }
 }
 
 // ---------- leer ----------
@@ -261,7 +258,9 @@ async function planea(lista, cache = new Map()) {
       const p = c.dentroDe ? await existe(c.dentroDe) : null;
       if (p && !("appendChild" in p)) throw new Falla("DATO_MALO", p.name + " no puede tener capas adentro.");
       if (c.como) refs.set(c.como, c.crear);
-      lineas.push({ i, que: "crea", id: c.como || "", nombre: c.nombre || c.texto || c.crear, ruta: p ? p.name : c.dentroDe || figma.currentPage.name, campo: c.crear, antes: null, despues: c.crear, nota: campos.filter((k) => k !== "nombre").map((k) => k + " " + corta(String(c[k]), 40)).join(", ") || undefined });
+      const detalles = campos.filter((k) => k !== "nombre").map((k) => k + " " + String(c[k]));
+      if (c.svg) detalles.push("svg " + c.svg);
+      lineas.push({ i, que: "crea", id: c.como || "", nombre: c.nombre || c.texto || c.crear, ruta: p ? p.name : c.dentroDe || figma.currentPage.name, campo: c.crear, antes: null, despues: c.crear, nota: detalles.join(", ") || undefined });
       continue;
     }
     if (c.id === undefined) throw new Falla("DATO_MALO", "Cambio " + (i + 1) + ": falta “id” o “crear”.");
@@ -382,10 +381,10 @@ function compila(codigo) {
 }
 const PISTAS = [[/\.remove\s*\(/, "Borra capas"], [/\.detachInstance\s*\(/, "Suelta instancias de su componente"], [/setPluginData|setSharedPluginData/, "Guarda datos dentro del archivo"], [/createVariable|\.addMode\s*\(|setValueForMode/, "Crea o cambia variables"], [/loadAllPagesAsync|figma\.root\.children/, "Puede tocar otras páginas"], [/teamLibrary|importComponent/, "Usa bibliotecas del equipo"]];
 const pistas = (c) => PISTAS.filter((p) => p[0].test(c)).map((p) => p[1]);
-const ESCONDIDO = /createVariable|setValueForMode|(add|rename|remove)Mode|create(Paint|Text|Effect|Grid)Style|getLocal(Paint|Text|Effect|Grid)Styles|setCurrentPageAsync|loadAllPagesAsync|root\.children|createPage|set(Shared)?PluginData|\bvariables\b/; // cambios que los avisos de la página no muestran
+const ESCONDIDO = /createVariable|setValueForMode|(add|rename|remove)Mode|create(Paint|Text|Effect|Grid)Style|getLocal(Paint|Text|Effect|Grid)Styles|getStyleById|setCurrentPageAsync|loadAllPagesAsync|root\.children|createPage|set(Shared)?PluginData|\bvariables\b/; // cambios que los avisos de la página no muestran
 // Un programa recibe figma sin lo que maneja el plugin. Evita accidentes; no es una barrera contra código malicioso.
 const TAPADO = { ui: undefined, showUI: () => {}, closePlugin: () => {}, commitUndo: () => {}, triggerUndo: () => { throw new Error("Deshacer lo maneja el plugin."); } };
-const RIESGO_ESCONDIDO = new Set(["variables", "createPaintStyle", "createTextStyle", "createEffectStyle", "createGridStyle", "getLocalPaintStylesAsync", "getLocalTextStylesAsync", "getLocalEffectStylesAsync", "getLocalGridStylesAsync", "setCurrentPageAsync", "loadAllPagesAsync", "createPage", "root"]);
+const RIESGO_ESCONDIDO = new Set(["variables", "createPaintStyle", "createTextStyle", "createEffectStyle", "createGridStyle", "getLocalPaintStylesAsync", "getLocalTextStylesAsync", "getLocalEffectStylesAsync", "getLocalGridStylesAsync", "getStyleByIdAsync", "getStyleById", "setCurrentPageAsync", "loadAllPagesAsync", "createPage", "root"]);
 function creaFigmaDePrograma(t) {
   return new Proxy({}, {
     get: (_, k) => {
@@ -416,7 +415,8 @@ function alCambiar(e) {
 function alCambiarEstilo(e) {
   if (e && Array.isArray(e.styleChanges) && !e.styleChanges.some((c) => c.origin !== "REMOTE")) return;
   ultimoAviso = Date.now();
-  if (!observa) marcaEdicionHumana();
+  if (observa) { observa.estilos = true; return; }
+  marcaEdicionHumana();
 }
 function vigila() { const p = figma.currentPage; if (!paginas.has(p.id)) { paginas.add(p.id); p.on("nodechange", alCambiar); } }
 const cuantos = () => ({ creadas: observa.creadas.size, borradas: observa.borradas.size, cambiadas: [...observa.cambiadas].filter((x) => !observa.creadas.has(x)).length });
@@ -447,11 +447,11 @@ async function corre(t, registro) {
     pide: (ok, texto) => { if (!ok) throw new Falla("NO_CALZA", texto || "No se cumple una condición previa."); },
     avance: (v, texto) => { sigue(); manda({ tipo: "avance", id: t.id, v, texto: String(texto || "") }); },
   };
-  const prevSkip = figma.skipInvisibleInstanceChildren;
+  saltosNo++; ajustaSalto();
   try {
     return limpio(await t.fn(creaFigmaDePrograma(t), t.datos, ayuda, { log: di(""), info: di(""), warn: di("aviso"), error: di("error") }));
   } finally {
-    figma.skipInvisibleInstanceChildren = prevSkip;
+    saltosNo--; ajustaSalto();
   }
 }
 
@@ -526,6 +526,7 @@ async function ejecutaPrograma(t) {
     else if (vio || t.escondido) { recuerda(t); volvio = await deshaz(t); nota = volvio ? " Deshice lo que alcanzó a hacer." : MEDIAS; }
     figma.commitUndo(); t.estado = "fallo"; t.nota = e.message + "." + nota; const x = error(e, t); x.error.revertido = volvio; x.detectado = c; x.registro = registro; return fin(t, x);
   }
+  if (observa && observa.estilos) t.escondido = true;
   const c = cuantos(), nada = !(c.creadas + c.borradas + c.cambiadas) && !t.escondido; t.resumen = c; recuerda(t);
   if (nada) t.nota = "No detecté cambios en esta página."; else if (t.escondido) t.nota = "Además puede haber cambiado variables, estilos u otras páginas, y eso no lo puedo contar.";
   if (directo || nada) { figma.commitUndo(); t.estado = "hecho"; if (!nada) ultima(t); } else { t.estado = "por_confirmar"; porConfirmar = t; }

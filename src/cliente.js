@@ -1,14 +1,15 @@
 // Habla con el puente y lo enciende si hace falta. Usa node:net en vez de node:http para ahorrar ~37 ms en cada arranque de figu.
-import net from "node:net"; import { join } from "node:path"; import { homedir } from "node:os"; import { clave, PUERTO, huella, RAIZ } from "./comun.js";
+import net from "node:net"; import { randomBytes, createHmac, timingSafeEqual } from "node:crypto"; import { join } from "node:path"; import { homedir } from "node:os"; import { clave, PUERTO, huella, RAIZ } from "./comun.js";
 const duerme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export const falla = (codigo, texto) => ({ ok: false, error: { codigo, texto } });
+const igualHex = (a, b) => { if (typeof a !== "string" || typeof b !== "string") return false; const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 let verificadoAt = 0, verificadoHuella = "";
 
 function pide(ruta, datos, plazo) {
   const cuerpo = datos === undefined ? null : Buffer.from(JSON.stringify(datos), "utf8");
   const metodo = cuerpo === null ? "GET" : "POST";
   const cab = [`${metodo} ${ruta} HTTP/1.1`, `Host: 127.0.0.1:${PUERTO}`, "Connection: close"];
-  if (ruta !== "/salud") cab.push("Authorization: Bearer " + clave());
+  if (!ruta.startsWith("/salud")) cab.push("Authorization: Bearer " + clave());
   if (cuerpo !== null) cab.push("Content-Type: application/json", "Content-Length: " + cuerpo.length);
   const reqBuf = Buffer.from(cab.join("\r\n") + "\r\n\r\n", "utf8");
   return new Promise((ok, ko) => {
@@ -37,13 +38,15 @@ function pide(ruta, datos, plazo) {
 
 export async function salud() {
   try {
-    const j = await pide("/salud", undefined, 1500);
-    return j && typeof j === "object" && j.figu ? j : { ajeno: true };
+    const n = randomBytes(16).toString("hex");
+    const j = await pide("/salud?n=" + n, undefined, 1500);
+    const esperado = createHmac("sha256", clave()).update("salud:" + n).digest("hex");
+    return j && typeof j === "object" && j.figu === true && igualHex(j.sello, esperado) ? j : { ajeno: true };
   } catch (e) {
     if (e && (e.ajeno || e instanceof SyntaxError || e.code === "ETIMEDOUT")) return { ajeno: true };
     return null;
   }
-} // nunca lleva la clave: primero hay que saber quién contesta
+} // nunca lleva la clave: primero verifica con HMAC que quien contesta conoce la clave local
 
 export async function enciende() {
   const h = huella();
@@ -93,6 +96,7 @@ async function llama(ruta, datos, { reintenta = true } = {}) {
       if (datos && datos.id) {
         const s = await salud();
         if (s && s.figu) return pide("/espera", { orden: datos.id, espera: datos.espera });
+        return falla("DESCONECTADO", `Se cortó la conexión con el puente tras enviar la orden ${datos.id}. Revisa Figma antes de repetirla.`);
       }
       throw e;
     }

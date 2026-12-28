@@ -60,27 +60,31 @@ function hmacSha256(keyStr, msgStr) {
   return Array.from(sha256(outer), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 function nonceHex() {
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) return Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
-  return (Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2) + Date.now().toString(16)).slice(0, 32);
+  if (typeof crypto === "undefined" || !crypto.getRandomValues) throw new Error("crypto.getRandomValues no disponible");
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 // ---------- conexión con desafío mutuo: nunca envía CLAVE ni obedece órdenes antes de verificar al puente
 function manda(m) { const s = JSON.stringify(m); if (vivo && ws && ws.readyState === 1) ws.send(s); else if (m.tipo === "fin" || m.tipo === "decision" || m.tipo === "lista") pendientes.push(s); }
 function conecta() {
   clearTimeout(reloj); if (ws) return; let s;
   try { s = new WebSocket("ws://localhost:" + PUERTO + "/plugin"); } catch (e) { return luego(); }
-  ws = s; let nonce = ""; const tope = setTimeout(() => s.close(), 15000);
+  ws = s; let nonce = "", verificado = false, errorClave = ""; const tope = setTimeout(() => s.close(), 15000);
   s.onopen = () => { nonce = nonceHex(); s.send(JSON.stringify({ tipo: "saludo", nonce })); };
   s.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch { return s.close(); }
-    if (m.tipo === "reto" && !vivo && nonce && typeof m.reto === "string") {
-      if (m.sello !== hmacSha256(CLAVE, "srv:" + nonce + ":" + m.reto)) { clearTimeout(tope); s.close(); return estado("La clave no coincide o hay otro programa en el puerto."); }
+    if (m.tipo === "reto" && !vivo && !verificado && nonce && typeof m.reto === "string" && m.reto.length >= 8) {
+      if (m.sello !== hmacSha256(CLAVE, "srv:" + nonce + ":" + m.reto)) { errorClave = "La clave no coincide o hay otro programa en el puerto. Corre “figu instalar” y abre el plugin de nuevo."; clearTimeout(tope); s.close(); return estado(errorClave); }
+      verificado = true;
       const prueba = hmacSha256(CLAVE, "cli:" + nonce + ":" + m.reto);
       return s.send(JSON.stringify({ tipo: "hola", prueba, sesion, version: E && E.version, archivo: E && E.archivo, pagina: E && E.pagina }));
     }
-    if (m.tipo === "bienvenido") { clearTimeout(tope); vivo = true; intento = 0; estado(); if (E) manda({ tipo: "donde", archivo: E.archivo, pagina: E.pagina, version: E.version }); while (pendientes.length && ws && ws.readyState === 1) ws.send(pendientes.shift()); return; }
-    if (m.tipo === "orden") { if (vivo) al(m); return; } // nunca obedece órdenes antes de autenticar al puente
+    if (m.tipo === "bienvenido") {
+      if (!verificado) { errorClave = "Otro programa está usando el puerto " + PUERTO + "."; clearTimeout(tope); s.close(); return estado(errorClave); }
+      clearTimeout(tope); vivo = true; intento = 0; estado(); if (E) manda({ tipo: "donde", archivo: E.archivo, pagina: E.pagina, version: E.version }); while (pendientes.length && ws && ws.readyState === 1) ws.send(pendientes.shift()); return;
+    }
+    if (m.tipo === "orden") { if (vivo && verificado) al(m); return; } // nunca obedece órdenes antes de autenticar al puente
   };
-  s.onclose = (e) => { clearTimeout(tope); if (ws !== s) return; ws = null; vivo = false; if (e.code === 4001) return estado("La clave no coincide. Corre “figu instalar” y abre el plugin de nuevo."); estado(); luego(); };
+  s.onclose = (e) => { clearTimeout(tope); if (ws !== s) return; ws = null; vivo = false; if (errorClave) return estado(errorClave); if (e.code === 4001) return estado("La clave no coincide. Corre “figu instalar” y abre el plugin de nuevo."); estado(); luego(); };
 }
 function luego() { clearTimeout(reloj); reloj = setTimeout(conecta, Math.min(1000 * Math.pow(1.5, intento++), 8000)); }
 function estado(t) { $("#cab").className = vivo ? "ok" : ""; $("#txt").textContent = t || (vivo ? "Conectado" : "Esperando a tu IA…"); $("#otra").hidden = vivo; $("#ayuda").textContent = vivo ? "" : "Se conecta solo cuando tu IA lo use."; }

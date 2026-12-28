@@ -147,7 +147,12 @@ test("una escritura nunca se reenvía dos veces si la conexión se corta despué
   const pCorto = PUERTO + 113; let recibidosOrden = 0;
   const { huella } = await import("../src/comun.js");
   const srv = http.createServer((q, r) => {
-    if (q.url === "/salud") { const b = JSON.stringify({ figu: true, huella: huella(), pid: process.pid }); r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }); return r.end(b); }
+    const mSalud = /^\/salud\?n=([a-z0-9_-]+)$/i.exec(q.url);
+    if (mSalud) {
+      const sello = createHmac("sha256", clave()).update("salud:" + mSalud[1]).digest("hex");
+      const b = JSON.stringify({ figu: true, huella: huella(), pid: process.pid, sello });
+      r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }); return r.end(b);
+    }
     if (q.url === "/orden") { recibidosOrden++; q.resume(); q.on("end", () => q.socket.destroy()); return; }
     if (q.url === "/espera") { const b = JSON.stringify({ ok: true, estado: "hecho" }); r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }); return r.end(b); }
     r.writeHead(404); r.end();
@@ -160,15 +165,33 @@ test("una escritura nunca se reenvía dos veces si la conexión se corta despué
     assert.equal(recibidosOrden, 1, "POST /orden llegó " + recibidosOrden + " veces");
   } finally { srv.close(); }
 });
-test("un servidor ajeno en el puerto nunca recibe la clave", async () => {
+test("un servidor ajeno o impostor que miente figu:true en /salud nunca recibe la clave", async () => {
   const ajenoPuerto = PUERTO + 111; let vioClave = false;
-  const srv = http.createServer((q, r) => { if (q.headers.authorization) vioClave = true; r.writeHead(200, { "content-type": "application/json" }); r.end("null"); });
+  const srv = http.createServer((q, r) => {
+    if (q.headers.authorization) vioClave = true;
+    const b = JSON.stringify({ figu: true, huella: "falsa", pid: 99999 });
+    r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) });
+    r.end(b);
+  });
   await new Promise((ok) => srv.listen(ajenoPuerto, "127.0.0.1", ok));
   try {
     const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), "estado"], { env: { ...env, FIGU_PUERTO: String(ajenoPuerto) }, cwd: CASA });
     let s = ""; p.stdout.on("data", (d) => (s += d)); const c = await new Promise((ok) => p.on("close", ok));
-    assert.equal(c, 1); assert.equal(JSON.parse(s).error.codigo, "PUERTO"); assert.equal(vioClave, false);
+    assert.equal(c, 1); assert.equal(JSON.parse(s).error.codigo, "PUERTO"); assert.equal(vioClave, false, "un impostor en /salud nunca debe recibir Authorization");
   } finally { srv.close(); }
+});
+test("POST /orden con el mismo id es idempotente y nunca llega dos veces al plugin", async () => {
+  const m = await abre(); let recibidas = 0;
+  const postOrden = (id) => new Promise((ok) => {
+    const body = JSON.stringify({ id, accion: "cambios", datos: { cambios: [{ id: m.texto.id, x: 55 }] }, espera: 0.2 });
+    const q = http.request({ host: "127.0.0.1", port: PUERTO, path: "/orden", method: "POST", headers: { authorization: "Bearer " + clave(), "content-type": "application/json", "content-length": Buffer.byteLength(body) } }, (res) => { let s = ""; res.on("data", (d) => (s += d)); res.on("end", () => ok(JSON.parse(s))); });
+    q.end(body);
+  });
+  const [r1, r2, r3] = await Promise.all([postOrden("dup12345"), postOrden("dup12345"), postOrden("dup12345")]);
+  assert.equal(r1.orden, "dup12345"); assert.equal(r2.orden, "dup12345"); assert.equal(r3.orden, "dup12345");
+  recibidas = m.panel().tarjetas.filter((t) => t.id === "dup12345").length;
+  assert.equal(recibidas, 1, "debe crear exactamente 1 tarjeta para 3 envíos con el mismo id");
+  await cierra(m);
 });
 test("un archivo de clave vacío se regenera y no deja pasar sin auth", async () => {
   const casa2 = mkdtempSync(join(tmpdir(), "figu-k-")), p2 = PUERTO + 112;

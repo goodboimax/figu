@@ -40,7 +40,7 @@ function montaUI(clave = "a".repeat(48)) {
     recibe(m) { if (this.onmessage) this.onmessage({ data: JSON.stringify(m) }); }
   }
   const ctx = vm.createContext({
-    document, TextEncoder, Uint8Array, Uint32Array, DataView, Array, Set, Map, Math, Date, JSON, Number, String, Error,
+    document, crypto: globalThis.crypto, TextEncoder, Uint8Array, Uint32Array, DataView, Array, Set, Map, Math, Date, JSON, Number, String, Error,
     setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout, addEventListener: () => {},
     WebSocket: FakeWS,
     parent: { postMessage: (m) => haciaPlugin.push(structuredClone(m.pluginMessage)) },
@@ -68,9 +68,23 @@ test("ui.html: nunca envía CLAVE en claro, rechaza puente falso y no obedece ó
   const antes = ui.haciaPlugin.length;
   ws.recibe({ tipo: "orden", id: "evil", accion: "leer", datos: {} });
   assert.equal(ui.haciaPlugin.length, antes, "no debe pasar órdenes antes de bienvenido");
-  // Reto con sello falso cierra la conexión sin mandar prueba
-  ws.recibe({ tipo: "reto", reto: "112233", sello: "0".repeat(64) });
+  // Reto con sello falso cierra la conexión sin mandar prueba y conserva el aviso tras onclose
+  ws.recibe({ tipo: "reto", reto: "11223344", sello: "0".repeat(64) });
   assert.equal(ws.closed, true); assert.equal(ws.sent.length, 1);
+  assert.match(ui.root.querySelector("#txt").textContent, /clave no coincide|otro programa/i);
+});
+
+test("ui.html: rechaza bienvenido sin reto verificado (impostor no puede leer el diseño)", () => {
+  const ui = montaUI("d".repeat(48));
+  ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [] });
+  const ws = ui.sockets[0]; ws.abre();
+  const antes = ui.haciaPlugin.length;
+  // Un servidor impostor salta el reto y manda bienvenido directo + una orden leer
+  ws.recibe({ tipo: "bienvenido" });
+  ws.recibe({ tipo: "orden", id: "robo", accion: "leer", datos: { id: "pagina" } });
+  assert.equal(ws.closed, true, "debe cerrar al recibir bienvenido sin reto");
+  assert.equal(ui.haciaPlugin.length, antes, "nunca debe pasar la orden al plugin");
+  assert.match(ui.root.querySelector("#txt").textContent, /Otro programa/);
 });
 
 test("ui.html: handshake HMAC mutuo completo y cola de pendientes", () => {

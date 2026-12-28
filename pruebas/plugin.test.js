@@ -157,27 +157,57 @@ test("tocar estilos o variables vía proxy marca escondido y pide confirmar", as
   await m.aprieta(id, "descarta", "descartado");
 });
 
-test("conSalto concurrente restaura skipInvisibleInstanceChildren a false", async () => {
+test("conSalto concurrente restaura skipInvisibleInstanceChildren a false (incluye --ocultas y programas)", async () => {
   const m = base();
   assert.equal(m.figma.skipInvisibleInstanceChildren, false);
-  const [a, b] = await Promise.all([m.orden("leer", { id: "pagina", tipo: ["TEXT"] }), m.orden("resumen")]);
-  assert.equal(a.ok, true); assert.equal(b.ok, true);
+  const [a, b, c] = await Promise.all([
+    m.orden("leer", { id: "pagina", tipo: ["TEXT"] }),
+    m.orden("leer", { id: "pagina", ocultas: true }),
+    m.orden("resumen"),
+  ]);
+  assert.equal(a.ok, true); assert.equal(b.ok, true); assert.equal(c.ok, true);
   assert.equal(m.figma.skipInvisibleInstanceChildren, false);
+  // Cruzar una lectura normal con un programa también restaura false
+  const pLectura = m.orden("leer", { id: "pagina", tipo: ["TEXT"] });
+  const pid = await programa(m, "return figma.skipInvisibleInstanceChildren");
+  const rLectura = await pLectura;
+  assert.equal(rLectura.ok, true);
+  assert.equal(m.fin(pid).r.resultado, false, "un programa nunca corre con skipInvisibleInstanceChildren en true");
+  assert.equal(m.figma.skipInvisibleInstanceChildren, false);
+  await m.aprieta(pid, "descarta", "descartado").catch(() => {});
 });
 
-test("panel pone borrados primero y entrega más de 200 cambios sin truncar", async () => {
+test("panel pone borrados primero, entrega >200 cambios y no trunca texto ni svg al crear", async () => {
   const m = base(); const lista = [];
   for (let i = 0; i < 210; i++) { const f = m.pon("FRAME", "F" + i, { w: 10, h: 10 }, m.marco); lista.push({ id: f.id, x: i + 1 }); }
-  lista.push({ id: m.boton.id, borrar: true }); m.figma.commitUndo();
+  lista.push({ id: m.boton.id, borrar: true });
+  const textoLargo = "Este texto tiene exactamente sesenta y siete caracteres para probar";
+  const svgStr = '<svg width="12" height="12"><rect width="12" height="12"/></svg>';
+  lista.push({ crear: "texto", dentroDe: m.marco.id, texto: textoLargo });
+  lista.push({ crear: "svg", dentroDe: m.marco.id, svg: svgStr });
+  m.figma.commitUndo();
   const id = await m.orden("cambios", { cambios: lista });
   const t = de(m, id);
-  assert.equal(t.lineas.length, 211); assert.equal(t.borrados, 1); assert.equal(t.lineas[0].que, "borra");
+  assert.equal(t.lineas.length, 213); assert.equal(t.borrados, 1); assert.equal(t.lineas[0].que, "borra");
+  const lineaTexto = t.lineas.find((l) => l.que === "crea" && l.campo === "texto");
+  const lineaSvg = t.lineas.find((l) => l.que === "crea" && l.campo === "svg");
+  assert.ok(lineaTexto.nota.includes(textoLargo), "el texto creado debe aparecer completo");
+  assert.ok(lineaSvg.nota.includes(svgStr), "el svg creado debe aparecer en la tarjeta");
 });
 
-test("stylechange manual bloquea Descartar y limpia puedeDeshacer", async () => {
+test("stylechange manual bloquea Descartar y en programa marca escondido (por_confirmar)", async () => {
   const m = base();
   const id = await programa(m, "figma.createFrame()");
   assert.equal(de(m, id).estado, "por_confirmar");
   m.emite("stylechange", { styleChanges: [{ type: "STYLE_PROPERTY_CHANGE", origin: "LOCAL" }] });
   assert.equal(de(m, id).trabada, true);
+  await m.aprieta(id, "conserva", "hecho");
+  // Programa que cambia un estilo (emite stylechange mientras corre) debe pedir Conservar/Descartar
+  const p2 = await m.orden("codigo", { codigo: "await ayuda.respira(); return 1" });
+  m.dile({ tipo: "aplica", id: p2 });
+  await m.hasta(() => de(m, p2) && de(m, p2).estado === "corriendo", "corriendo");
+  m.emite("stylechange", { styleChanges: [{ type: "STYLE_PROPERTY_CHANGE", origin: "LOCAL" }] });
+  await m.hasta(() => m.fin(p2), "fin p2");
+  assert.equal(de(m, p2).estado, "por_confirmar", "un cambio de estilo en programa debe ofrecer Conservar/Descartar");
+  await m.aprieta(p2, "descarta", "descartado");
 });

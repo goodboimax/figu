@@ -122,7 +122,10 @@ async function http_(req, res) {
   const da = (c, x) => { if (res.writableEnded || res.destroyed) return; const s = JSON.stringify(x); res.writeHead(c, { "content-type": "application/json", "content-length": Buffer.byteLength(s) }); res.end(s); };
   const sfs = req.headers["sec-fetch-site"];
   if (!anfitrion(req.headers.host) || req.headers.origin !== undefined || (sfs && sfs !== "none")) return da(403, falla("PROHIBIDO", "Solo programas de este computador."));
-  if (req.method === "GET" && req.url === "/salud") return da(200, { figu: true, huella: HUELLA, pid: process.pid });
+  if (req.method === "GET" && /^\/salud(?:\?n=([a-z0-9_-]{8,128}))?$/i.test(req.url)) {
+    const n = /^\/salud\?n=([a-z0-9_-]{8,128})$/i.exec(req.url);
+    return da(200, { figu: true, huella: HUELLA, pid: process.pid, ...(n ? { sello: hmac("salud:" + n[1]) } : {}) });
+  }
   const auth = String(req.headers.authorization || "");
   if (!auth.startsWith("Bearer ") || !misma(auth.slice(7))) return da(401, falla("CLAVE", "Clave incorrecta."));
   if (req.method === "GET" && req.url === "/estado") return da(200, estado());
@@ -154,8 +157,7 @@ function sube(req, socket, resto) {
         return con.manda({ tipo: "reto", reto, sello: hmac("srv:" + nonceCli + ":" + reto) });
       }
       const okHmac = reto && typeof m.prueba === "string" && igualSeguro(m.prueba, hmac("cli:" + nonceCli + ":" + reto));
-      const okDirecta = !reto && misma(m.clave);
-      if (m.tipo !== "hola" || (!okHmac && !okDirecta)) { anota("clave incorrecta"); return con.echa(4001); }
+      if (m.tipo !== "hola" || !okHmac) { anota("clave incorrecta"); return con.echa(4001); }
       clearTimeout(plazo);
       const sid = String(m.sesion || randomUUID().slice(0, 8));
       const tDesc = desconectados.get(sid); if (tDesc) { clearTimeout(tDesc); desconectados.delete(sid); }
