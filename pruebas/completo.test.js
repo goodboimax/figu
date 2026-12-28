@@ -165,19 +165,24 @@ test("una escritura nunca se reenvía dos veces si la conexión se corta despué
     assert.equal(recibidosOrden, 1, "POST /orden llegó " + recibidosOrden + " veces");
   } finally { srv.close(); }
 });
-test("un servidor ajeno o impostor que miente figu:true en /salud nunca recibe la clave", async () => {
+test("un servidor ajeno o puente viejo sin firma en /salud nunca recibe la clave", async () => {
   const ajenoPuerto = PUERTO + 111; let vioClave = false;
   const srv = http.createServer((q, r) => {
     if (q.headers.authorization) vioClave = true;
-    const b = JSON.stringify({ figu: true, huella: "falsa", pid: 99999 });
-    r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) });
+    if (q.url === "/salud") {
+      const b = JSON.stringify({ figu: true, huella: "vieja", pid: 99999 });
+      r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) });
+      return r.end(b);
+    }
+    const b = JSON.stringify({ ok: false, error: { codigo: "CLAVE", texto: "Clave incorrecta." } });
+    r.writeHead(401, { "content-type": "application/json", "content-length": Buffer.byteLength(b) });
     r.end(b);
   });
   await new Promise((ok) => srv.listen(ajenoPuerto, "127.0.0.1", ok));
   try {
     const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), "estado"], { env: { ...env, FIGU_PUERTO: String(ajenoPuerto) }, cwd: CASA });
     let s = ""; p.stdout.on("data", (d) => (s += d)); const c = await new Promise((ok) => p.on("close", ok));
-    assert.equal(c, 1); const j = JSON.parse(s); assert.equal(j.error.codigo, "PUERTO"); assert.match(j.error.texto, /versión anterior|sin firma/i); assert.equal(vioClave, false, "un impostor en /salud nunca debe recibir Authorization");
+    assert.equal(c, 1); const j = JSON.parse(s); assert.equal(j.error.codigo, "PUERTO"); assert.match(j.error.texto, /versión anterior|sin firma/i); assert.equal(vioClave, false, "un impostor o puente viejo nunca debe recibir Authorization");
   } finally { srv.close(); }
 });
 test("M3: una orden por_confirmar huérfana pasa a desconectado cuando cae el plugin", async () => {
@@ -187,16 +192,16 @@ test("M3: una orden por_confirmar huérfana pasa a desconectado cuando cae el pl
   await run3(["instalar"]); await run3(["estado"]);
   const k3 = readFileSync(join(casa3, ".figma-mcp-universal/clave"), "utf8").trim();
   const m = simula();
-  const ws = new WebSocket("ws://localhost:" + p3 + "/plugin", { headers: { origin: "null", "user-agent": "Figma/125.0" } });
+  const ws = conectaWS(p3);
   const nonce = "m3nonce123456789";
   await new Promise((ok) => {
-    ws.addEventListener("open", () => ws.send(JSON.stringify({ tipo: "saludo", nonce })));
-    ws.addEventListener("message", ({ data }) => {
+    ws.onopen = () => ws.send(JSON.stringify({ tipo: "saludo", nonce }));
+    ws.onmessage = ({ data }) => {
       const msg = JSON.parse(data);
       if (msg.tipo === "reto") return ws.send(JSON.stringify({ tipo: "hola", prueba: createHmac("sha256", k3).update("cli:" + nonce + ":" + msg.reto).digest("hex"), sesion: "s-m3", archivo: "M3", pagina: "P1", version: VER }));
       if (msg.tipo === "bienvenido") return ok();
       if (msg.tipo === "orden") m.dile(msg);
-    });
+    };
   });
   m.alMandar = (x) => { if (["fin", "decision", "lista"].includes(x.tipo) && ws.readyState === 1) ws.send(JSON.stringify(x)); };
   const pOrd = run3(["codigo", "-", "--espera", "5"], "figma.createFrame(); return 1");

@@ -41,7 +41,9 @@ export async function salud() {
     const n = randomBytes(16).toString("hex");
     const j = await pide("/salud?n=" + n, undefined, 1500);
     const esperado = createHmac("sha256", clave()).update("salud:" + n).digest("hex");
-    if (j && typeof j === "object" && j.figu === true) return igualHex(j.sello, esperado) ? j : { ajeno: true, viejo: !j.sello };
+    if (j && typeof j === "object" && j.figu === true && igualHex(j.sello, esperado)) return j;
+    const j2 = await pide("/salud", undefined, 1000).catch(() => null);
+    if (j2 && typeof j2 === "object" && j2.figu === true) return { ajeno: true, viejo: true };
     return { ajeno: true };
   } catch (e) {
     if (e && (e.ajeno || e instanceof SyntaxError || e.code === "ETIMEDOUT")) return { ajeno: true };
