@@ -1,8 +1,17 @@
-name: pruebas
-on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
-permissions: { contents: read }
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  pruebas:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -13,5 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: ${{ matrix.node }} }
+        with:
+          node-version: ${{ matrix.node }}
       - run: npm test
