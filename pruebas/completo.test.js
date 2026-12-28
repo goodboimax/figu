@@ -67,7 +67,7 @@ after(async () => {
 test("instalar: plugin con clave, skill para las tres IA, permisos", () => {
   const ui = readFileSync(join(CASA, "FigmaMCPUniversal/ui.html"), "utf8"); assert.ok(ui.includes(clave()) && !ui.includes("__CLAVE__")); for (const d of [".agents", ".claude"]) assert.ok(existsSync(join(CASA, d, "skills/figma-universal/SKILL.md")));
   if (process.platform !== "win32") for (const f of ["FigmaMCPUniversal/ui.html", ".figma-mcp-universal/clave"]) assert.equal(statSync(join(CASA, f)).mode & 0o77, 0);
-  const s = readFileSync(join(RAIZ, "skill/figma-universal/SKILL.md"), "utf8"), d = /^description: (.+)$/m.exec(s)[1]; assert.match(s, /^---\nname: figma-universal\n/); assert.ok(d.length <= 1024); assert.ok(s.split("\n").length < 500);
+  const s = readFileSync(join(RAIZ, "skill/figma-universal/SKILL.md"), "utf8"), d = /^description: (.+?)\r?$/m.exec(s)[1]; assert.match(s, /^---\r?\nname: figma-universal\r?\n/); assert.ok(d.length <= 1024); assert.ok(s.split(/\r?\n/).length < 500);
   assert.equal(readFileSync(join(RAIZ, "plugin/ui.html"), "utf8").match(/PUERTO = (\d+)/)[1], JSON.parse(readFileSync(join(RAIZ, "plugin/manifest.json"), "utf8")).networkAccess.devAllowedDomains[0].match(/\d+$/)[0]);
 });
 test("el plugin instalado lleva el sello de su código, y se nota si el abierto es viejo", async () => { const v = /const VERSION = "(0\.1\.0-[0-9a-f]{7})"/.exec(readFileSync(join(CASA, "FigmaMCPUniversal/code.js"), "utf8")); assert.ok(v); await figu(["estado"]); const m = await abre(); assert.equal((await figu(["estado"])).j.conectados[0].alDia, false); await cierra(m); });
