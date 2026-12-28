@@ -29,7 +29,8 @@ La mayoría de las integraciones entre IA y Figma requieren planes pagos, depend
 
 - **Funciona con cualquier IA o directo en la terminal:** Incluye el CLI `figu`, un **servidor MCP estándar (`figu mcp`)** y una skill que se instala sola para **Claude Code**, **Antigravity (`agy`)** y **OpenCode**.
 - **Tú apruebas cada escritura:** Leer es libre e instantáneo. Todo lo que escribe aparece como una tarjeta dentro de Figma — con el **antes y después** en cambios declarativos, o **Ejecutar y revisar → Conservar / Descartar** en programas. Nada toca tu diseño hasta que aprietas el botón.
-- **Deshacer seguro de verdad:** Detecta ediciones intermedias para no pisar tu trabajo, revierte automáticamente si algo falla a medias y bloquea *Descartar / Deshacer* apenas editas algo a mano para nunca borrarte tu propio avance.
+- **Antes/Después visual y Spotlight en vivo:** Activa **Seguir en vivo (Spotlight)** para que la cámara de Figma siga lo que tu IA construye en tiempo real, compara capturas PNG reales con el **slider interactivo Antes ↔ Después**, y recorre lo tocado con el **tour `← 1/N →`** (o haz clic en cualquier fila para ir directo a esa capa en el canvas).
+- **Deshacer seguro de verdad:** Detecta ediciones intermedias para no pisar tu trabajo, revierte automáticamente si algo falla a medias y bloquea *Descartar / Deshacer* apenas editas algo a mano (incluyendo estilos) para nunca borrarte tu propio avance.
 - **Rápido y sin dependencias:** Node.js puro (`>= 20`), cliente loopback sobre `node:net`, servidor WebSocket RFC 6455 propio y pausas adaptativas suavizadas (EWMA) medidas sobre archivos reales de 17.500 capas.
 
 | Capacidad | `figu` | TalkToFigma / figwright | MCP oficial de Figma |
@@ -37,7 +38,7 @@ La mayoría de las integraciones entre IA y Figma requieren planes pagos, depend
 | Funciona en el plan gratis (Starter) de Figma | Sí | Sí | Lecturas mensuales limitadas; escribir pide plan pago |
 | Lee **y** escribe diseños | Sí | Sí | Lectura + escritura (plan pago) |
 | Sin relay aparte ni códigos de canal manuales | Sí | No (TalkToFigma) / Sí (figwright) | Nube |
-| Tarjeta humana de antes/después en cada escritura | **Sí** | No | No |
+| Tarjeta humana de antes/después + slider visual y Spotlight | **Sí** | No | No |
 | Deshacer seguro que se bloquea si editas a mano | **Sí** | No | N/A |
 | CLI + MCP compacto (10 tools) + Skill | **Sí** | Solo MCP (40–150+ tools) | Solo MCP |
 | Dependencias npm en runtime | **0** | Varias | Cloud |

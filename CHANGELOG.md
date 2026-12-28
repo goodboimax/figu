@@ -2,6 +2,19 @@
 
 All notable changes to `figu` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Live Spotlight camera (`Seguir en vivo`)**: Optional camera tracking in the plugin that smoothly follows created/edited layers while the AI works and frames all touched nodes on completion.
+- **Visual Before / After slider**: Captures real PNG snapshots before and after changes/scripts (`exportAsync`) with an interactive comparison slider, press-and-hold *Ver antes* toggle, and click-to-zoom.
+- **Spotlight layer tour (`← 1/N →` + `Todo`)**: Step through touched layers directly on the Figma canvas, plus click-to-focus on any pending change row before applying.
+- **Modular plugin source & zero-dep linter**: Split `plugin/code.js` into 7 focused modules under `plugin/src/*.js` assembled via `scripts/arma-plugin.js` (`npm run build:plugin`), plus `scripts/lint.js` (`npm run lint`) wired into CI.
+
+### Security & Reliability
+- **Mutual HMAC-SHA256 authentication**: Both `/salud?n=<nonce>` (HTTP client ↔ bridge) and `/plugin` WebSocket (bridge ↔ pure-JS HMAC in `plugin/ui.html`) mutually verify possession of the local secret before sending credentials or accepting commands.
+- **Idempotent writes & safer rollbacks**: Client-generated order IDs prevent duplicate writes on mid-connection drops; partial-write tracking (`t.toco`) prevents accidental undo of prior human edits; `stylechange` and unwatched-page guards protect manual work.
+- **Expanded test suite**: 69 automated tests across `pruebas/ui.test.js`, `pruebas/plugin.test.js`, and `pruebas/completo.test.js` (Node 20/22 on Ubuntu, macOS, and Windows).
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

@@ -31,7 +31,8 @@ Most AI-to-Figma integrations either require paid API tiers, depend on external 
 
 - **Works with any AI or plain terminal:** Ships a single `figu` CLI, a standard **MCP server (`figu mcp`)**, and an auto-installed agent skill for **Claude Code**, **Antigravity (`agy`)**, and **OpenCode**.
 - **Human-in-the-loop by default:** Reads are instant and free. Every write shows an interactive card inside Figma — with a **before/after diff** for declarative edits or a **Run & Review → Keep / Discard** flow for scripts. Nothing mutates your canvas until you click.
-- **Safe undo guarantees:** Detects mid-flight edits so your work is never overwritten, rolls back partial failures automatically, and locks *Discard/Undo* the instant you make a manual edit so it can never wipe your own work.
+- **Visual Before/After slider & live Spotlight:** Enable **Seguir en vivo (Spotlight)** to watch Figma's camera follow what the AI builds in real time, compare real PNG snapshots with an interactive **Before ↔ After slider**, and jump layer-by-layer with the **`← 1/N →` Spotlight tour** (or click any diff row to focus that layer on the canvas).
+- **Safe undo guarantees:** Detects mid-flight edits so your work is never overwritten, rolls back partial failures automatically, and locks *Discard/Undo* the instant you make a manual edit (including styles) so it can never wipe your own work.
 - **Fast & zero dependencies:** Pure Node.js (`>= 20`), custom `node:net` loopback client, custom RFC 6455 WebSocket server, and EWMA adaptive yielding inside Figma tuned against real 17,500-layer files.
 
 | Capability | `figu` | TalkToFigma / figwright | Official Figma MCP |
@@ -39,7 +40,7 @@ Most AI-to-Figma integrations either require paid API tiers, depend on external 
 | Works on Figma Free (Starter) plan | Yes | Yes | Limited monthly reads; writes require paid plan |
 | Read **and** write designs | Yes | Yes | Read + write (paid plan) |
 | Zero separate relay / manual channel codes | Yes | No (TalkToFigma) / Yes (figwright) | Cloud |
-| Human before/after approval card on every write | **Yes** | No | No |
+| Human before/after approval card + visual slider & Spotlight | **Yes** | No | No |
 | Safe 1-click Undo locked after manual edits | **Yes** | No | N/A |
 | Terminal CLI + compact MCP (10 tools) + Agent Skill | **Yes** | MCP only (40–150+ tools) | MCP only |
 | Runtime npm dependencies | **0** | Multiple | Hosted |
