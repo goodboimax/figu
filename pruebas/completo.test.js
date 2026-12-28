@@ -1,7 +1,7 @@
 // Todo junto: el comando figu, el puente y el plugin (con Figma simulado), en una casa y un puerto aparte.
-import test, { before, after } from "node:test"; import assert from "node:assert/strict"; import { spawn } from "node:child_process"; import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, statSync } from "node:fs"; import { tmpdir } from "node:os"; import { join, dirname } from "node:path"; import { fileURLToPath } from "node:url"; import http from "node:http"; import net from "node:net"; import { randomBytes } from "node:crypto";
+import test, { before, after } from "node:test"; import assert from "node:assert/strict"; import { spawn } from "node:child_process"; import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, statSync } from "node:fs"; import { tmpdir } from "node:os"; import { join, dirname } from "node:path"; import { fileURLToPath } from "node:url"; import http from "node:http"; import net from "node:net"; import { randomBytes, createHmac } from "node:crypto";
 import { simula, solido } from "./figma-simulado.js";
-const RAIZ = join(dirname(fileURLToPath(import.meta.url)), ".."), CASA = mkdtempSync(join(tmpdir(), "figu-")), PUERTO = 20000 + (process.pid % 20000), env = { ...process.env, FIGU_CASA: CASA, FIGU_PUERTO: String(PUERTO) };
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), ".."), VER = JSON.parse(readFileSync(join(RAIZ, "package.json"), "utf8")).version, CASA = mkdtempSync(join(tmpdir(), "figu-")), PUERTO = 20000 + (process.pid % 20000), env = { ...process.env, FIGU_CASA: CASA, FIGU_PUERTO: String(PUERTO) };
 const figu = (args, entra) => new Promise((ok) => { const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), ...args], { env, cwd: CASA }); let s = "", e = ""; p.stdout.on("data", (d) => (s += d)); p.stderr.on("data", (d) => (e += d)); p.on("close", (c) => { let j = null; try { j = JSON.parse(s); } catch {} ok({ c, s, e, j }); }); p.stdin.end(entra || ""); });
 const clave = () => readFileSync(join(CASA, ".figma-mcp-universal/clave"), "utf8").trim();
 
@@ -15,6 +15,17 @@ function conectaWS(port, path = "/plugin") {
       const head = n < 126 ? Buffer.from([0x81, 0x80 | n]) : n < 65536 ? Buffer.from([0x81, 0x80 | 126, n >> 8, n & 255]) : (() => { const b = Buffer.alloc(10); b[0] = 0x81; b[1] = 0x80 | 127; b.writeBigUInt64BE(BigInt(n), 2); return b; })();
       const m = Buffer.from(d); for (let i = 0; i < n; i++) m[i] ^= mask[i & 3];
       s.write(Buffer.concat([head, mask, m]));
+    },
+    sendFragmented(txt, chunkSize = 1024) {
+      if (ws.readyState !== 1) return;
+      const d = Buffer.from(txt, "utf8");
+      for (let off = 0; off < d.length; off += chunkSize) {
+        const sub = d.subarray(off, off + chunkSize), first = off === 0, last = off + chunkSize >= d.length;
+        const op = (last ? 0x80 : 0) | (first ? 1 : 0), mask = randomBytes(4), n = sub.length;
+        const head = n < 126 ? Buffer.from([op, 0x80 | n]) : Buffer.from([op, 0x80 | 126, n >> 8, n & 255]);
+        const m = Buffer.from(sub); for (let i = 0; i < n; i++) m[i] ^= mask[i & 3];
+        s.write(Buffer.concat([head, mask, m]));
+      }
     },
     close() { if (ws.readyState >= 2) return; ws.readyState = 2; s.end(Buffer.from([0x88, 0x80, 0, 0, 0, 0])); setTimeout(() => s.destroy(), 50).unref(); },
   };
@@ -47,10 +58,19 @@ function conectaWS(port, path = "/plugin") {
 let mundos = [];
 async function abre(nombre = "Archivo de prueba", mia = clave()) { // hace de ventana del plugin
   const m = simula(); m.figma.root.name = nombre; m.marco = m.pon("FRAME", "Pantalla", { w: 300, h: 600, fills: solido("#FFFFFF") }); m.texto = m.pon("TEXT", "Título", { characters: "Hola", x: 5, fills: solido("#000000") }, m.marco); m.figma.commitUndo();
-  const ws = conectaWS(PUERTO, "/plugin"); m.ws = ws; m.recibidas = 0; let listo;
+  const ws = conectaWS(PUERTO, "/plugin"); m.ws = ws; m.recibidas = 0; let listo, nonce = "";
   const p = new Promise((ok, ko) => { listo = ok; ws.onclose = (e) => { m.cerro = e.code; ko(new Error("cerró " + e.code)); }; }); p.catch(() => {});
-  ws.onopen = () => ws.send(JSON.stringify({ tipo: "hola", clave: mia, sesion: nombre, version: "0.1.0", archivo: nombre, pagina: "Página 1" }));
-  ws.onmessage = (e) => { const o = JSON.parse(e.data); if (o.tipo === "bienvenido") return listo(m); m.recibidas++; m.dile(o); };
+  ws.onopen = () => { nonce = randomBytes(16).toString("hex"); ws.send(JSON.stringify({ tipo: "saludo", nonce })); };
+  ws.onmessage = (e) => {
+    const o = JSON.parse(e.data);
+    if (o.tipo === "reto") {
+      const selloEsp = createHmac("sha256", mia).update("srv:" + nonce + ":" + o.reto).digest("hex");
+      const prueba = o.sello === selloEsp ? createHmac("sha256", mia).update("cli:" + nonce + ":" + o.reto).digest("hex") : "mala";
+      return ws.send(JSON.stringify({ tipo: "hola", prueba, sesion: nombre, version: VER, archivo: nombre, pagina: "Página 1" }));
+    }
+    if (o.tipo === "bienvenido") return listo(m);
+    m.recibidas++; m.dile(o);
+  };
   m.alMandar = (x) => { if (["fin", "lista", "avance", "decision"].includes(x.tipo) && ws.readyState === 1) ws.send(JSON.stringify(x)); }; await p; mundos.push(m); return m;
 }
 const cierra = async (m) => { m.ws.close(); mundos = mundos.filter((x) => x !== m); for (let i = 0; i < 50; i++) { const e = await figu(["estado"]); if (e.j && e.j.conectados.length === mundos.length) return; await new Promise((ok) => setTimeout(ok, 20)); } };
@@ -70,7 +90,7 @@ test("instalar: plugin con clave, skill para las tres IA, permisos", () => {
   const s = readFileSync(join(RAIZ, "skill/figma-universal/SKILL.md"), "utf8"), d = /^description: (.+?)\r?$/m.exec(s)[1]; assert.match(s, /^---\r?\nname: figma-universal\r?\n/); assert.ok(d.length <= 1024); assert.ok(s.split(/\r?\n/).length < 500);
   assert.equal(readFileSync(join(RAIZ, "plugin/ui.html"), "utf8").match(/PUERTO = (\d+)/)[1], JSON.parse(readFileSync(join(RAIZ, "plugin/manifest.json"), "utf8")).networkAccess.devAllowedDomains[0].match(/\d+$/)[0]);
 });
-test("el plugin instalado lleva el sello de su código, y se nota si el abierto es viejo", async () => { const v = /const VERSION = "(0\.1\.0-[0-9a-f]{7})"/.exec(readFileSync(join(CASA, "FigmaMCPUniversal/code.js"), "utf8")); assert.ok(v); await figu(["estado"]); const m = await abre(); assert.equal((await figu(["estado"])).j.conectados[0].alDia, false); await cierra(m); });
+test("el plugin instalado lleva el sello de su código, y se nota si el abierto es viejo", async () => { const v = new RegExp(`const VERSION = "(${VER.replace(/\./g, "\\.")}-[0-9a-f]{7})"`).exec(readFileSync(join(CASA, "FigmaMCPUniversal/code.js"), "utf8")); assert.ok(v); await figu(["estado"]); const m = await abre(); assert.equal((await figu(["estado"])).j.conectados[0].alDia, false); await cierra(m); });
 test("sin plugin abierto lo dice y sale con 4", async () => { await figu(["estado"]); const r = await figu(["resumen"]); assert.equal(r.c, 4); assert.equal(r.j.error.codigo, "SIN_PLUGIN"); });
 test("leer, foto y cambio aprobado, de punta a punta", async () => {
   const m = await abre(); let r = await figu(["leer", m.marco.id]); assert.equal(r.c, 0); assert.equal(r.j.resultado.capas[0].hijos[0].texto, "Hola");
@@ -86,7 +106,16 @@ test("programa desde un archivo, con título en el comentario", async () => {
   const m = await abre(); writeFileSync(join(CASA, "r.js"), "// titulo: Contar capas\nreturn figma.currentPage.findAll().length * datos.por"); const p = figu(["codigo", "r.js", "--datos", '{"por":10}']); const t = await new Promise((ok) => { const i = setInterval(() => { const x = m.panel().tarjetas.find((y) => y.estado === "lista"); if (x) { clearInterval(i); ok(x); } }, 10); }); assert.equal(t.titulo, "Contar capas"); m.dile({ tipo: "aplica", id: t.id }); const r = await p; assert.equal(r.j.resultado, 20); assert.equal(r.j.estado, "hecho", "no cambió nada: no hay qué confirmar"); await cierra(m);
 });
 test("varios archivos abiertos: hay que decir cuál", async () => { const a = await abre("Uno"), b = await abre("Dos"); let r = await figu(["resumen"]); assert.equal(r.j.error.codigo, "ARCHIVO"); r = await figu(["resumen", "--archivo", "dos"]); assert.equal(r.j.resultado.archivo, "Dos"); await cierra(a); await cierra(b); });
-test("mensajes grandes y partidos", async () => { const m = await abre(); m.texto._.characters = "ñ".repeat(300000); const r = await figu(["codigo", "-", "--espera", "0.2"], "return 'x'"); assert.equal(r.c, 3); m.dile({ tipo: "directo", v: true }); const q = await figu(["codigo", "-"], "return (await ayuda.nodo('" + m.texto.id + "')).characters"); assert.equal(q.j.resultado.length, 300000); await cierra(m); });
+test("mensajes grandes y realmente fragmentados en WebSocket", async () => {
+  const m = await abre(); m.texto._.characters = "ñ".repeat(300000);
+  const origAlMandar = m.alMandar;
+  m.alMandar = (x) => { if (["fin", "lista", "avance", "decision"].includes(x.tipo) && m.ws.readyState === 1) m.ws.sendFragmented(JSON.stringify(x), 16384); };
+  const r = await figu(["codigo", "-", "--espera", "0.2"], "return 'x'"); assert.equal(r.c, 3);
+  m.dile({ tipo: "directo", v: true });
+  const q = await figu(["codigo", "-"], "return (await ayuda.nodo('" + m.texto.id + "')).characters");
+  assert.equal(q.j.resultado.length, 300000);
+  m.alMandar = origAlMandar; await cierra(m);
+});
 test("seguridad: páginas web, claves malas y otros nombres de equipo quedan fuera", async () => {
   const figma = "Mozilla/5.0 Chrome/124.0 figma-linux/0.11.5 Electron/30";
   assert.equal(await sube({ origin: "https://malo.cl", "user-agent": figma }), 403); assert.equal(await sube({ origin: "null", "user-agent": "Mozilla/5.0 Chrome/159.0" }), 403, "un iframe cualquiera"); assert.equal(await sube({ origin: "null", "user-agent": figma }), 101); assert.equal(await sube({ origin: "null", "user-agent": "Mozilla/5.0 Chrome/140 Figma/126.1.2 Electron/39" }), 101); assert.equal(await sube({ host: "malo.cl:" + PUERTO }), 403, "DNS rebinding"); assert.equal(await sube({}, "/otra"), 403);
@@ -109,9 +138,27 @@ test("MCP: herramientas, imagen, pendiente, null seguro y cierre sin cortar resp
   assert.equal(piped.c, 0); assert.equal(JSON.parse(piped.s.trim()).id, 9);
   await cierra(m);
 });
-test("mal escrito sale con 2 (incluye números inválidos y JSON null)", async () => {
-  assert.equal((await figu(["inventado"])).c, 2); assert.equal((await figu(["cambios", "no-existe.json"])).c, 2); assert.equal((await figu(["cambios", "-"], "{mal")).c, 2);
+test("mal escrito sale con 2 (incluye números inválidos, JSON null y constructor)", async () => {
+  assert.equal((await figu(["inventado"])).c, 2); assert.equal((await figu(["constructor"])).c, 2); assert.equal((await figu(["toString"])).c, 2);
+  assert.equal((await figu(["cambios", "no-existe.json"])).c, 2); assert.equal((await figu(["cambios", "-"], "{mal")).c, 2);
   assert.equal((await figu(["cambios", "-"], "null")).c, 2); assert.equal((await figu(["leer", "pagina", "--hondo", "abc"])).c, 2); assert.equal((await figu(["leer", "pagina", "--espera", "abc"])).c, 2); assert.equal((await figu(["foto", "seleccion", "--escala", "-2"])).c, 2);
+});
+test("una escritura nunca se reenvía dos veces si la conexión se corta después de recibir", async () => {
+  const pCorto = PUERTO + 113; let recibidosOrden = 0;
+  const { huella } = await import("../src/comun.js");
+  const srv = http.createServer((q, r) => {
+    if (q.url === "/salud") { const b = JSON.stringify({ figu: true, huella: huella(), pid: process.pid }); r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }); return r.end(b); }
+    if (q.url === "/orden") { recibidosOrden++; q.resume(); q.on("end", () => q.socket.destroy()); return; }
+    if (q.url === "/espera") { const b = JSON.stringify({ ok: true, estado: "hecho" }); r.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(b) }); return r.end(b); }
+    r.writeHead(404); r.end();
+  });
+  await new Promise((ok) => srv.listen(pCorto, "127.0.0.1", ok));
+  try {
+    const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), "cambios", "-"], { env: { ...env, FIGU_PUERTO: String(pCorto) }, cwd: CASA });
+    p.stdin.end(JSON.stringify([{ id: "1:1", x: 1 }]));
+    await new Promise((ok) => p.on("close", ok));
+    assert.equal(recibidosOrden, 1, "POST /orden llegó " + recibidosOrden + " veces");
+  } finally { srv.close(); }
 });
 test("un servidor ajeno en el puerto nunca recibe la clave", async () => {
   const ajenoPuerto = PUERTO + 111; let vioClave = false;

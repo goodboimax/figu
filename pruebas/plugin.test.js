@@ -14,7 +14,7 @@ test("resumen y foto", async () => {
 });
 test("nada se escribe sin que la persona apriete, y la tarjeta muestra antes y después", async () => {
   const m = base(), antes = m.foto(), id = await m.orden("cambios", { titulo: "Prueba", cambios: [{ id: m.texto.id, texto: "Chao", relleno: "var:Tinta" }, { id: m.boton.id, borrar: true }] });
-  assert.equal(m.foto(), antes); const t = m.panel().tarjetas[0]; assert.equal(t.estado, "lista"); assert.deepEqual(t.lineas.map((l) => [l.que, l.campo, l.antes, l.despues]), [["cambia", "texto", "Hola", "Chao"], ["cambia", "relleno", "#111111", "var:Tinta"], ["borra", "capa", "FRAME con 0 capas", null]]);
+  assert.equal(m.foto(), antes); const t = m.panel().tarjetas[0]; assert.equal(t.estado, "lista"); assert.deepEqual(t.lineas.map((l) => [l.que, l.campo, l.antes, l.despues]), [["borra", "capa", "FRAME con 0 capas", null], ["cambia", "texto", "Hola", "Chao"], ["cambia", "relleno", "#111111", "var:Tinta"]]);
   await m.aprieta(id, "aplica", "hecho"); assert.equal(m.texto.characters, "Chao"); assert.equal(m.boton.removed, true); const r = m.fin(id).r; assert.equal(r.comprobado, true); assert.equal(r.cambios, 3);
   await m.aprieta(id, "deshace", "deshecho"); assert.equal(m.foto(), antes, "un solo deshacer lo devuelve todo");
 });
@@ -155,4 +155,29 @@ test("tocar estilos o variables vía proxy marca escondido y pide confirmar", as
   const id = await programa(m, "await figma.getLocalTextStylesAsync(); return 1");
   assert.equal(de(m, id).estado, "por_confirmar");
   await m.aprieta(id, "descarta", "descartado");
+});
+
+test("conSalto concurrente restaura skipInvisibleInstanceChildren a false", async () => {
+  const m = base();
+  assert.equal(m.figma.skipInvisibleInstanceChildren, false);
+  const [a, b] = await Promise.all([m.orden("leer", { id: "pagina", tipo: ["TEXT"] }), m.orden("resumen")]);
+  assert.equal(a.ok, true); assert.equal(b.ok, true);
+  assert.equal(m.figma.skipInvisibleInstanceChildren, false);
+});
+
+test("panel pone borrados primero y entrega más de 200 cambios sin truncar", async () => {
+  const m = base(); const lista = [];
+  for (let i = 0; i < 210; i++) { const f = m.pon("FRAME", "F" + i, { w: 10, h: 10 }, m.marco); lista.push({ id: f.id, x: i + 1 }); }
+  lista.push({ id: m.boton.id, borrar: true }); m.figma.commitUndo();
+  const id = await m.orden("cambios", { cambios: lista });
+  const t = de(m, id);
+  assert.equal(t.lineas.length, 211); assert.equal(t.borrados, 1); assert.equal(t.lineas[0].que, "borra");
+});
+
+test("stylechange manual bloquea Descartar y limpia puedeDeshacer", async () => {
+  const m = base();
+  const id = await programa(m, "figma.createFrame()");
+  assert.equal(de(m, id).estado, "por_confirmar");
+  m.emite("stylechange", { styleChanges: [{ type: "STYLE_PROPERTY_CHANGE", origin: "LOCAL" }] });
+  assert.equal(de(m, id).trabada, true);
 });

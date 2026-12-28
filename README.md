@@ -34,13 +34,14 @@ Most AI-to-Figma integrations either require paid API tiers, depend on external 
 - **Safe undo guarantees:** Detects mid-flight edits so your work is never overwritten, rolls back partial failures automatically, and locks *Discard/Undo* the instant you make a manual edit so it can never wipe your own work.
 - **Fast & zero dependencies:** Pure Node.js (`>= 20`), custom `node:net` loopback client, custom RFC 6455 WebSocket server, and EWMA adaptive yielding inside Figma tuned against real 17,500-layer files.
 
-| Capability | `figu` | Relay-based plugins | Official Figma MCP |
+| Capability | `figu` | TalkToFigma / figwright | Official Figma MCP |
 |---|:---:|:---:|:---:|
-| Works on Figma Free (Starter) plan | Yes | Yes | Limited |
-| Read **and** write designs | Yes | Yes | Mostly read |
-| 100% local (no external relay / channel codes) | Yes | No | Cloud |
-| Before/after approval card + safe 1-click Undo | Yes | No | N/A |
-| Terminal CLI + MCP + Agent Skill (`Claude` / `AGY` / `OpenCode`) | Yes | MCP only | MCP only |
+| Works on Figma Free (Starter) plan | Yes | Yes | Limited monthly reads; writes require paid plan |
+| Read **and** write designs | Yes | Yes | Read + write (paid plan) |
+| Zero separate relay / manual channel codes | Yes | No (TalkToFigma) / Yes (figwright) | Cloud |
+| Human before/after approval card on every write | **Yes** | No | No |
+| Safe 1-click Undo locked after manual edits | **Yes** | No | N/A |
+| Terminal CLI + compact MCP (10 tools) + Agent Skill | **Yes** | MCP only (40–150+ tools) | MCP only |
 | Runtime npm dependencies | **0** | Multiple | Hosted |
 
 ---
@@ -155,10 +156,12 @@ Once the plugin is open in Figma, any terminal-capable agent can use `figu` dire
 
 | AI Client | MCP Configuration |
 |---|---|
-| **Claude Code** | `claude mcp add figma-universal -- figu mcp` |
-| **Antigravity (`agy`)** | Add to `~/.gemini/config/mcp_config.json`:<br>`{"mcpServers":{"figma-universal":{"command":"figu","args":["mcp"]}}}` |
-| **OpenCode** | Add to `opencode.json`:<br>`{"mcp":{"servers":{"figma-universal":{"type":"local","command":["figu","mcp"]}}}}` |
+| **Claude Code** | `claude mcp add --scope user figma-universal -- figu mcp` |
+| **Antigravity (`agy`)** | Merge into `mcpServers` in `~/.gemini/config/mcp_config.json`:<br>`"figma-universal": {"command": "figu", "args": ["mcp"]}` |
+| **OpenCode** | Merge into `mcp.servers` in `~/.config/opencode/opencode.json`:<br>`"figma-universal": {"type": "local", "command": ["figu", "mcp"]}` |
 | **Any MCP client** | Command: `figu`, Args: `["mcp"]`, Transport: `stdio` |
+
+**Quick sanity check:** once connected, ask your AI *"summarize the open Figma file"* — it should call `figu resumen` / `figma_resumen` and list your frames, components, and variables.
 
 ---
 
@@ -173,7 +176,7 @@ Once the plugin is open in Figma, any terminal-capable agent can use `figu` dire
 - **No silent overwrites:** If anyone edits the file while a card is waiting, `figu` refreshes the diff and asks you to review again instead of clobbering changes.
 - **Post-write verification:** Declarative edits re-read every written property from Figma and report `comprobado: false` with exact mismatches (e.g., `x` ignored inside Auto Layout).
 - **Atomic rollback on error:** If a batch or script throws mid-run, `figu` triggers undo and verifies every created/deleted/edited node returned to its prior state.
-- **Human-edit lock:** The moment you edit anything manually in Figma, *Discard* and *Undo* lock automatically so `figu` never undoes your manual work.
+- **Human-edit lock:** The moment you manually edit any layer or style in Figma (`nodechange` / `stylechange`), *Discard* and *Undo* lock automatically so `figu` never undoes your manual work. *(Note: Figma's Plugin API does not emit an event for manual variable edits.)*
 - **Hands-free toggle:** *"Aplicar sin preguntar"* can only be toggled manually inside the plugin UI and resets automatically when the plugin closes.
 
 ---
@@ -289,8 +292,8 @@ Measured live on a real **17,500-layer** Figma Desktop file (`figma-linux`, Node
 ## Security Model
 
 - **Loopback only:** The bridge binds strictly to `127.0.0.1` and `::1` on port `38473` (refusing to start if `::1` is already occupied by another process).
-- **Per-machine secret:** A 48-char random key is created atomically (`0600`) in `~/.figma-mcp-universal/clave`. Clients always probe `/salud` before sending `Authorization: Bearer <key>` so foreign processes never receive the key.
-- **Browser & DNS-rebinding defense:** HTTP rejects non-local `Host`, any `Origin`, and cross-site `Sec-Fetch-Site`. WebSocket `/plugin` requires local `Host` and a Figma Desktop / `figma-linux` User-Agent.
+- **Mutual authentication & per-machine secret:** A 48-char random key is created atomically (`0600`) in `~/.figma-mcp-universal/clave`. HTTP clients probe `/salud` before sending `Authorization: Bearer <key>`, and the plugin WebSocket performs a mutual **HMAC-SHA256 challenge-response** — never sending the raw key or accepting any command before verifying the bridge.
+- **Browser & DNS-rebinding defense:** HTTP rejects non-local `Host`, any `Origin`, and cross-site `Sec-Fetch-Site`. WebSocket `/plugin` requires local `Host` and, when an `Origin` header is present, requires `null` / `https://www.figma.com` plus a Figma Desktop / `figma-linux` User-Agent.
 - **Zero-internet plugin:** `plugin/manifest.json` restricts `networkAccess` to `ws://localhost:38473` only.
 - **Privacy-preserving logs:** `~/.figma-mcp-universal/registro.txt` records only action names, status codes, and durations — never design content or keys.
 
@@ -301,7 +304,7 @@ See [SECURITY.md](SECURITY.md) for full details and vulnerability reporting.
 ## Limitations & Troubleshooting
 
 - **One plugin at a time:** Figma Desktop only allows one active plugin per tab; reopen **Plugins → Development → Figma MCP Universal** in each session.
-- **Not on Figma Community:** Manual manifest import is required once because Figma's store policy restricts third-party AI automation plugins.
+- **Not on Figma Community:** Manual manifest import is required once (automated AI plugins that overlap with Figma's own MCP are generally not listed on Figma Community).
 - **Linux:** Works via [figma-linux](https://github.com/Figma-Linux/figma-linux) (community client).
 - **Starter plan page limit:** Figma's Free plan limits files to 3 pages; scripts that call `createPage()` will receive Figma's native limit error cleanly.
 - **Something not connecting?** Run `figu doctor` — it checks Node version, installed plugin hash, agent skills, `PATH`, local bridge health, and live Figma connection.

@@ -1,0 +1,117 @@
+// Pruebas reales de plugin/ui.html (botones, handshake HMAC mutuo, bloqueo antes de bienvenido, expansión >200 cambios y pendientes).
+import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; import { createHmac } from "node:crypto"; import { join, dirname } from "node:path"; import { fileURLToPath } from "node:url"; import vm from "node:vm";
+
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
+const HTML = readFileSync(join(RAIZ, "plugin/ui.html"), "utf8");
+const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(HTML)[1];
+
+function creaDOM() {
+  class El {
+    constructor(tag, id = "") { this.tagName = tag.toUpperCase(); this.id = id; this.className = ""; this.textContent = ""; this.hidden = false; this.disabled = false; this.checked = false; this.open = false; this.title = ""; this.dataset = {}; this.style = {}; this.children = []; this.parentNode = null; }
+    append(...xs) { for (const x of xs) { if (typeof x === "string") this.textContent += x; else if (x) { x.parentNode = this; this.children.push(x); } } }
+    replaceChildren(...xs) { this.children = []; this.textContent = ""; this.append(...xs); }
+    findAll(fn, acc = []) { for (const c of this.children) { if (fn(c)) acc.push(c); c.findAll(fn, acc); } return acc; }
+    querySelector(sel) {
+      if (sel.startsWith("#")) return this.findAll((n) => n.id === sel.slice(1))[0] || null;
+      if (sel === ".barra i") return this.findAll((n) => n.className === "barra")[0]?.children[0] || null;
+      if (sel === ".av") return this.findAll((n) => n.className.split(" ").includes("av"))[0] || null;
+      return null;
+    }
+  }
+  const root = new El("body");
+  for (const [tag, id] of [["header", "cab"], ["span", "txt"], ["button", "otra"], ["input", "directo"], ["div", "lista"], ["div", "vacio"], ["p", "ayuda"]]) root.append(new El(tag, id));
+  const document = {
+    hidden: false,
+    createElement: (t) => new El(t),
+    querySelector: (s) => root.querySelector(s),
+    querySelectorAll: (s) => (s === "#lista section.t" ? root.querySelector("#lista").children : []),
+  };
+  return { root, document };
+}
+
+function montaUI(clave = "a".repeat(48)) {
+  const { root, document } = creaDOM();
+  const haciaPlugin = [], sockets = [];
+  class FakeWS {
+    constructor(url) { this.url = url; this.readyState = 0; this.sent = []; this.closed = false; sockets.push(this); }
+    send(s) { this.sent.push(JSON.parse(s)); }
+    close(code = 1000) { if (this.closed) return; this.closed = true; this.readyState = 3; if (this.onclose) this.onclose({ code }); }
+    abre() { this.readyState = 1; if (this.onopen) this.onopen(); }
+    recibe(m) { if (this.onmessage) this.onmessage({ data: JSON.stringify(m) }); }
+  }
+  const ctx = vm.createContext({
+    document, TextEncoder, Uint8Array, Uint32Array, DataView, Array, Set, Map, Math, Date, JSON, Number, String, Error,
+    setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout, addEventListener: () => {},
+    WebSocket: FakeWS,
+    parent: { postMessage: (m) => haciaPlugin.push(structuredClone(m.pluginMessage)) },
+  });
+  vm.runInContext(SCRIPT.replace("__CLAVE__", () => clave), ctx);
+  const enviaDePlugin = (m) => ctx.onmessage({ data: { pluginMessage: m } });
+  return { root, document, haciaPlugin, sockets, enviaDePlugin, ctx, clave };
+}
+
+test("ui.html: HMAC-SHA256 en JS puro coincide byte a byte con node:crypto", () => {
+  const { ctx } = montaUI("clave-secreta-123");
+  const esperado = createHmac("sha256", "clave-secreta-123").update("srv:abc123:reto456").digest("hex");
+  assert.equal(ctx.hmacSha256("clave-secreta-123", "srv:abc123:reto456"), esperado);
+});
+
+test("ui.html: nunca envía CLAVE en claro, rechaza puente falso y no obedece órdenes antes de bienvenido", () => {
+  const clave = "f".repeat(48), ui = montaUI(clave);
+  ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [] });
+  assert.equal(ui.sockets.length, 1);
+  const ws = ui.sockets[0]; ws.abre();
+  // Primer mensaje es saludo con nonce, jamás la clave
+  assert.equal(ws.sent.length, 1); assert.equal(ws.sent[0].tipo, "saludo"); assert.equal(ws.sent[0].clave, undefined);
+  assert.ok(!JSON.stringify(ws.sent).includes(clave));
+  // Orden antes de bienvenido se ignora por completo
+  const antes = ui.haciaPlugin.length;
+  ws.recibe({ tipo: "orden", id: "evil", accion: "leer", datos: {} });
+  assert.equal(ui.haciaPlugin.length, antes, "no debe pasar órdenes antes de bienvenido");
+  // Reto con sello falso cierra la conexión sin mandar prueba
+  ws.recibe({ tipo: "reto", reto: "112233", sello: "0".repeat(64) });
+  assert.equal(ws.closed, true); assert.equal(ws.sent.length, 1);
+});
+
+test("ui.html: handshake HMAC mutuo completo y cola de pendientes", () => {
+  const clave = "c".repeat(48), ui = montaUI(clave);
+  ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [] });
+  ui.enviaDePlugin({ tipo: "lista", id: "o1", cambios: 2 }); // llega antes de bienvenido -> pendientes
+  const ws = ui.sockets[0]; ws.abre();
+  const nonce = ws.sent[0].nonce, reto = "deadbeef";
+  const sello = createHmac("sha256", clave).update("srv:" + nonce + ":" + reto).digest("hex");
+  ws.recibe({ tipo: "reto", reto, sello });
+  assert.equal(ws.sent.length, 2); assert.equal(ws.sent[1].tipo, "hola");
+  const pruebaEsp = createHmac("sha256", clave).update("cli:" + nonce + ":" + reto).digest("hex");
+  assert.equal(ws.sent[1].prueba, pruebaEsp);
+  ws.recibe({ tipo: "bienvenido" });
+  assert.ok(ws.sent.some((m) => m.tipo === "lista" && m.id === "o1"), "pendientes se vacía al conectar");
+  ws.recibe({ tipo: "orden", id: "o2", accion: "resumen", datos: {} });
+  assert.ok(ui.haciaPlugin.some((m) => m.tipo === "orden" && m.id === "o2"));
+});
+
+test("ui.html: botón No rechaza y botón Aplicar aplica (nunca al revés)", () => {
+  const ui = montaUI();
+  ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [{ id: "t1", tipo: "cambios", titulo: "Cambiar texto", estado: "lista", total: 1, lineas: [{ que: "cambia", nombre: "Título", campo: "texto", antes: "A", despues: "B" }] }] });
+  const botones = ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON");
+  const btnAplica = botones.find((b) => b.textContent === "Aplicar");
+  const btnNo = botones.find((b) => b.textContent === "No");
+  assert.ok(btnAplica && btnNo);
+  btnNo.onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "rechaza", id: "t1" });
+  btnAplica.onclick();
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "aplica", id: "t1" });
+});
+
+test("ui.html: tarjetas con >200 cambios permiten expandir y ver todos", () => {
+  const ui = montaUI();
+  const lineas = Array.from({ length: 250 }, (_, i) => ({ que: i === 0 ? "borra" : "cambia", nombre: "N" + i, campo: "texto", antes: "a", despues: "b" }));
+  ui.enviaDePlugin({ tipo: "panel", directo: false, ocupado: null, archivo: "UI", pagina: "P1", version: "0.1.0", tarjetas: [{ id: "t2", tipo: "cambios", titulo: "Muchos", estado: "lista", total: 250, borrados: 1, lineas }] });
+  const ul1 = ui.root.querySelector("#lista").findAll((n) => n.tagName === "UL")[0];
+  assert.equal(ul1.children.length, 201); // 200 visibles + botón "Ver los 50 cambios restantes"
+  const verMas = ul1.children[200].findAll((n) => n.tagName === "BUTTON")[0];
+  assert.match(verMas.textContent, /50/);
+  verMas.onclick();
+  const ul2 = ui.root.querySelector("#lista").findAll((n) => n.tagName === "UL")[0];
+  assert.equal(ul2.children.length, 250);
+});

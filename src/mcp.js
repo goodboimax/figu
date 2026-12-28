@@ -19,10 +19,14 @@ const HERRAMIENTAS = [
   ["figma_espera", "Sigue esperando una orden pendiente. Úsalo en vez de mandarla de nuevo.", { orden: t("El id de la orden") }, ["orden"], lee, (d) => espera(d.orden, 50)],
 ];
 const di = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+const PROTOCOLOS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 async function atiende(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return di({ id: null, error: { code: -32600, message: "Solicitud inválida." } });
   if (m.id === undefined) return;
-  if (m.method === "initialize") return di({ id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "figma-mcp-universal", version: VERSION }, instructions: "Lee antes de cambiar. Todo cambio lo aprueba la persona en el plugin: si queda PENDIENTE, avísale y usa figma_espera; nunca lo mandes de nuevo. Después de cambiar, mira una foto." } });
+  if (m.method === "initialize") {
+    const pv = m.params && PROTOCOLOS.has(m.params.protocolVersion) ? m.params.protocolVersion : "2025-06-18";
+    return di({ id: m.id, result: { protocolVersion: pv, capabilities: { tools: {} }, serverInfo: { name: "figma-mcp-universal", version: VERSION }, instructions: "Lee antes de cambiar. Todo cambio lo aprueba la persona en el plugin: si queda PENDIENTE, avísale y usa figma_espera; nunca lo mandes de nuevo. Después de cambiar, mira una foto." } });
+  }
   if (m.method === "ping") return di({ id: m.id, result: {} });
   if (m.method === "tools/list") return di({ id: m.id, result: { tools: HERRAMIENTAS.map(([name, description, properties, required, annotations]) => ({ name, description, inputSchema: { type: "object", properties, required }, annotations })) } });
   if (m.method === "tools/call") {

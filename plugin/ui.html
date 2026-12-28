@@ -26,19 +26,59 @@ button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid
 <div id="vacio" class="sec"><p>Aquí aparecen los cambios que prepare tu IA.</p><p id="ayuda"></p></div></main>
 <script>
 const CLAVE = "__CLAVE__", PUERTO = 38473, $ = (s) => document.querySelector(s), al = (m) => parent.postMessage({ pluginMessage: m }, "*");
-let ws = null, vivo = false, E = null, intento = 0, reloj = null, avances = {}, codigos = {}, abiertos = new Set();
+let ws = null, vivo = false, E = null, intento = 0, reloj = null, avances = {}, codigos = {}, abiertos = new Set(), expandidos = new Set();
 const sesion = Math.random().toString(36).slice(2), pendientes = [];
-// ---------- conexión: Chromium frena los intentos fallidos seguidos, así que se le da tiempo y se reintenta al volver a la ventana
+// ---------- HMAC-SHA256 en JS puro (funciona incluso en iframes de origen null sin crypto.subtle)
+const K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+const ror = (x, n) => (x >>> n) | (x << (32 - n));
+const utf8 = (s) => new TextEncoder().encode(s);
+function sha256(bytes) {
+  const len = bytes.length, bitLen = len * 8, pad = ((len + 9 + 63) >> 6) << 6, b = new Uint8Array(pad), w = new Uint32Array(64);
+  b.set(bytes); b[len] = 0x80; const dv = new DataView(b.buffer); dv.setUint32(pad - 8, Math.floor(bitLen / 0x100000000)); dv.setUint32(pad - 4, bitLen >>> 0);
+  let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  for (let i = 0; i < pad; i += 64) {
+    for (let j = 0; j < 16; j++) w[j] = dv.getUint32(i + j * 4);
+    for (let j = 16; j < 64; j++) w[j] = (w[j - 16] + (ror(w[j - 15], 7) ^ ror(w[j - 15], 18) ^ (w[j - 15] >>> 3)) + w[j - 7] + (ror(w[j - 2], 17) ^ ror(w[j - 2], 19) ^ (w[j - 2] >>> 10))) >>> 0;
+    let [a, c, d, e, f, g, h, k] = H;
+    for (let j = 0; j < 64; j++) {
+      const t1 = (k + (ror(f, 6) ^ ror(f, 11) ^ ror(f, 25)) + ((f & g) ^ (~f & h)) + K256[j] + w[j]) >>> 0;
+      const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & c) ^ (a & d) ^ (c & d))) >>> 0;
+      k = h; h = g; g = f; f = (e + t1) >>> 0; e = d; d = c; c = a; a = (t1 + t2) >>> 0;
+    }
+    H = [(H[0]+a)>>>0,(H[1]+c)>>>0,(H[2]+d)>>>0,(H[3]+e)>>>0,(H[4]+f)>>>0,(H[5]+g)>>>0,(H[6]+h)>>>0,(H[7]+k)>>>0];
+  }
+  const out = new Uint8Array(32), od = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) od.setUint32(i * 4, H[i]);
+  return out;
+}
+function hmacSha256(keyStr, msgStr) {
+  let k = utf8(keyStr); if (k.length > 64) k = sha256(k);
+  const ip = new Uint8Array(64).fill(0x36), op = new Uint8Array(64).fill(0x5c);
+  for (let i = 0; i < k.length; i++) { ip[i] ^= k[i]; op[i] ^= k[i]; }
+  const msg = utf8(msgStr), inner = new Uint8Array(64 + msg.length); inner.set(ip); inner.set(msg, 64);
+  const outer = new Uint8Array(96); outer.set(op); outer.set(sha256(inner), 64);
+  return Array.from(sha256(outer), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function nonceHex() {
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) return Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
+  return (Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2) + Date.now().toString(16)).slice(0, 32);
+}
+// ---------- conexión con desafío mutuo: nunca envía CLAVE ni obedece órdenes antes de verificar al puente
 function manda(m) { const s = JSON.stringify(m); if (vivo && ws && ws.readyState === 1) ws.send(s); else if (m.tipo === "fin" || m.tipo === "decision" || m.tipo === "lista") pendientes.push(s); }
 function conecta() {
   clearTimeout(reloj); if (ws) return; let s;
   try { s = new WebSocket("ws://localhost:" + PUERTO + "/plugin"); } catch (e) { return luego(); }
-  ws = s; const tope = setTimeout(() => s.close(), 15000);
-  s.onopen = () => s.send(JSON.stringify({ tipo: "hola", clave: CLAVE, sesion, version: E && E.version, archivo: E && E.archivo, pagina: E && E.pagina }));
+  ws = s; let nonce = ""; const tope = setTimeout(() => s.close(), 15000);
+  s.onopen = () => { nonce = nonceHex(); s.send(JSON.stringify({ tipo: "saludo", nonce })); };
   s.onmessage = (e) => {
-    const m = JSON.parse(e.data); clearTimeout(tope);
-    if (m.tipo === "bienvenido") { vivo = true; intento = 0; estado(); if (E) manda({ tipo: "donde", archivo: E.archivo, pagina: E.pagina, version: E.version }); while (pendientes.length && ws && ws.readyState === 1) ws.send(pendientes.shift()); return; }
-    if (m.tipo === "orden") al(m);
+    let m; try { m = JSON.parse(e.data); } catch { return s.close(); }
+    if (m.tipo === "reto" && !vivo && nonce && typeof m.reto === "string") {
+      if (m.sello !== hmacSha256(CLAVE, "srv:" + nonce + ":" + m.reto)) { clearTimeout(tope); s.close(); return estado("La clave no coincide o hay otro programa en el puerto."); }
+      const prueba = hmacSha256(CLAVE, "cli:" + nonce + ":" + m.reto);
+      return s.send(JSON.stringify({ tipo: "hola", prueba, sesion, version: E && E.version, archivo: E && E.archivo, pagina: E && E.pagina }));
+    }
+    if (m.tipo === "bienvenido") { clearTimeout(tope); vivo = true; intento = 0; estado(); if (E) manda({ tipo: "donde", archivo: E.archivo, pagina: E.pagina, version: E.version }); while (pendientes.length && ws && ws.readyState === 1) ws.send(pendientes.shift()); return; }
+    if (m.tipo === "orden") { if (vivo) al(m); return; } // nunca obedece órdenes antes de autenticar al puente
   };
   s.onclose = (e) => { clearTimeout(tope); if (ws !== s) return; ws = null; vivo = false; if (e.code === 4001) return estado("La clave no coincide. Corre “figu instalar” y abre el plugin de nuevo."); estado(); luego(); };
 }
@@ -50,7 +90,7 @@ addEventListener("focus", () => { if (!vivo && (!ws || ws.readyState > 1)) { int
 const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined && x !== null) n.textContent = x; return n; };
 const NOMBRE = { corriendo: "Trabajando…", por_confirmar: "Ya está en el archivo. ¿Lo dejas?", hecho: "Listo", descartado: "Descartado", deshecho: "Deshecho", rechazado: "No aplicado", fallo: "No se pudo" };
 const plural = (n, u, v) => n + " " + (n === 1 ? u : v);
-function valor(v, campo) { const s = el("span"); if (v === null || v === "") { s.textContent = "nada"; return s; } const h = /^#[0-9a-f]{6}/i.exec(String(v)); if (h && /relleno|borde/.test(campo)) { const m = el("i", "m"); m.style.background = h[0]; s.append(m); } s.append(v === true ? "sí" : v === false ? "no" : String(v).length > 120 ? String(v).slice(0, 120) + "…" : String(v)); return s; }
+function valor(v, campo) { const s = el("span"); if (v === null || v === "") { s.textContent = "nada"; return s; } const txt = v === true ? "sí" : v === false ? "no" : String(v); const h = /^#[0-9a-f]{6}/i.exec(txt); if (h && /relleno|borde/.test(campo)) { const m = el("i", "m"); m.style.background = h[0]; s.append(m); } if (txt.length > 240) s.title = txt; s.append(txt.length > 240 ? txt.slice(0, 240) + "…" : txt); return s; }
 function linea(l) {
   const li = el("li"); li.append(el("b", "", l.que === "crea" ? "Nuevo: " + l.nombre : l.nombre)); if (l.ruta) li.append(el("span", "sec", " en " + l.ruta)); li.append(el("br"));
   if (l.que === "borra") li.append("Se borra (" + l.antes + ")"); else if (l.que === "crea") li.append("Se crea: " + l.campo);
@@ -65,7 +105,20 @@ function tarjeta(t) {
   if (t.resumen) { const r = t.resumen, x = [r.creadas && plural(r.creadas, "capa nueva", "capas nuevas"), r.cambiadas && plural(r.cambiadas, "cambiada", "cambiadas"), r.borradas && plural(r.borradas, "borrada", "borradas")].filter(Boolean); if (x.length) d.append(el("p", "sec", "Detecté " + x.join(", ") + ".")); }
   if (t.nota) d.append(el("p", "nota", t.nota));
   if (t.estado === "corriendo") { const b = el("div", "barra"), i = el("i"), a = avances[t.id]; if (a) i.style.width = Math.round(Math.max(0, Math.min(1, Number(a.v) || 0)) * 100) + "%"; d.append(el("p", "sec av", a ? a.texto : "")); b.append(i); d.append(b); if (t.tipo === "codigo") { const f = el("div", "b"); f.append(boton(t, t.id, "Cancelar", "suelta", 0, t.nota === "Cancelando…")); d.append(f); } }
-  if (t.lineas && t.estado === "lista") { d.append(el("p", "sec", plural(t.total, "cambio", "cambios"))); const u = el("ul"); u.tabIndex = 0; t.lineas.forEach((l) => u.append(linea(l))); if (t.total > t.lineas.length) u.append(el("li", "sec", "y " + (t.total - t.lineas.length) + " más")); d.append(u); }
+  if (t.lineas && t.estado === "lista") {
+    const sub = plural(t.total, "cambio", "cambios") + (t.borrados ? " (" + plural(t.borrados, "borrado", "borrados") + " primero)" : "");
+    d.append(el("p", "sec", sub));
+    const u = el("ul"); u.tabIndex = 0;
+    const todos = expandidos.has(t.id) || t.lineas.length <= 200;
+    const visibles = todos ? t.lineas : t.lineas.slice(0, 200);
+    visibles.forEach((l) => u.append(linea(l)));
+    if (!todos) {
+      const li = el("li"), mas = el("button", "", "Ver los " + (t.lineas.length - 200) + " cambios restantes");
+      mas.onclick = () => { expandidos.add(t.id); pinta(); };
+      li.append(mas); u.append(li);
+    }
+    d.append(u);
+  }
   if (t.tipo === "codigo" && t.estado === "lista") {
     d.append(el("p", "sec", "Es un programa: no se puede saber de antemano qué capas va a tocar. Después de ejecutarlo decides si se queda."));
     if (t.pistas && t.pistas.length) d.append(el("p", "nota", "Ojo: " + t.pistas.join(". ").toLowerCase() + "."));
@@ -82,7 +135,7 @@ $("#directo").onchange = (e) => al({ tipo: "directo", v: e.target.checked });
 onmessage = ({ data }) => {
   const m = data.pluginMessage; if (!m) return;
   if (m.tipo === "cede") { const f = () => al({ tipo: "cedido", n: m.n }); return m.ms ? void setTimeout(f, m.ms) : f(); } // sin ms contesta al tiro (funciona en segundo plano); con ms evita spin-loop en esperas cortas
-  if (m.tipo === "panel") { const primera = !E, cambio = E && (E.archivo !== m.archivo || E.pagina !== m.pagina); E = m; const quedan = new Set(m.tarjetas.filter((t) => ["lista", "corriendo"].includes(t.estado)).map((t) => t.id)); for (const k in codigos) if (!quedan.has(k)) { delete codigos[k]; delete avances[k]; abiertos.delete(k); } pinta(); if (primera) { if (vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); else conecta(); } else if (cambio && vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); return; }
+  if (m.tipo === "panel") { const primera = !E, cambio = E && (E.archivo !== m.archivo || E.pagina !== m.pagina); E = m; const quedan = new Set(m.tarjetas.filter((t) => ["lista", "corriendo"].includes(t.estado)).map((t) => t.id)); for (const k in codigos) if (!quedan.has(k)) { delete codigos[k]; delete avances[k]; abiertos.delete(k); expandidos.delete(k); } pinta(); if (primera) { if (vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); else conecta(); } else if (cambio && vivo) manda({ tipo: "donde", archivo: m.archivo, pagina: m.pagina, version: m.version }); return; }
   if (m.tipo === "codigo") { codigos[m.id] = m.codigo; return; }
   if (m.tipo === "avance") { avances[m.id] = m; const sec = [...document.querySelectorAll("#lista section.t")].find((x) => x.dataset.id === m.id); if (sec) { const b = sec.querySelector(".barra i"); if (b) b.style.width = Math.round(Math.max(0, Math.min(1, Number(m.v) || 0)) * 100) + "%"; const av = sec.querySelector(".av"); if (av) av.textContent = m.texto; } }
   manda(m);

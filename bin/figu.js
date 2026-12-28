@@ -58,7 +58,7 @@ else {
     masivo: () => (r.length === 3 ? C.orden("masivo", { que: r[0], de: r[1], a: r[2], en: o.en, regex: o.regex, ...(o.ocultas && { ocultas: true }), titulo: o.titulo }, op) : mal("Se usa: figu masivo texto|color|nombre <de> <a>")),
     espera: () => (r[0] ? C.espera(r[0], op.espera) : mal("Falta el número de orden.")),
   };
-  if (!HACE[c]) mal("No conozco “" + c + "”.");
+  if (!Object.hasOwn(HACE, c)) mal("No conozco “" + c + "”.");
   let x; try { x = await HACE[c](); } catch (e) { x = C.falla("PUENTE", e.message); }
   if (x.resultado && x.resultado.fotos) {
     try {

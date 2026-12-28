@@ -40,9 +40,9 @@ export function simula({ sinAsyncFunction, sinDeshacer } = {}) {
   const guarda = () => Object.assign([...todos.values()].map((n) => [n, { ...n._, hijos: [...n._.hijos] }, n.parent, n.removed]), { datos: { ...datos } });
   const vuelve = (s) => { const hay = new Set(s.map((x) => x[0])); for (const n of todos.values()) if (!hay.has(n)) { n.removed = true; todos.delete(n.id); cambio("DELETE", n); } for (const [n, d, p, r] of s) { if (JSON.stringify({ ...n._, hijos: 0 }) !== JSON.stringify({ ...d, hijos: 0 }) || n.removed !== r) cambio("PROPERTY_CHANGE", n, []); n._ = { ...d, hijos: [...d.hijos] }; n.parent = p; n.removed = r; } };
   const firma = (s) => JSON.stringify(s.map(([n, d, p, r]) => [n.id, { ...d, hijos: d.hijos.map((h) => h.id) }, p && p.id, r]));
-  const vars = [], cols = [], ventana = [], notas = [];
+  const vars = [], cols = [], ventana = [], notas = [], oyentesFigma = new Map();
   const figma = {
-    mixed, root: { name: "Archivo de prueba", children: [pagina], getPluginData: (k) => datos[k] || "", setPluginData: (k, v) => { datos = { ...datos, [k]: v }; } }, currentPage: pagina, viewport: { scrollAndZoomIntoView() {} }, showUI() {}, notify: (t) => notas.push(t), on() {},
+    mixed, root: { name: "Archivo de prueba", children: [pagina], getPluginData: (k) => datos[k] || "", setPluginData: (k, v) => { datos = { ...datos, [k]: v }; } }, currentPage: pagina, viewport: { scrollAndZoomIntoView() {} }, showUI() {}, notify: (t) => notas.push(t), on(e, f) { if (!oyentesFigma.has(e)) oyentesFigma.set(e, new Set()); oyentesFigma.get(e).add(f); },
     ui: { postMessage: (m) => { m = structuredClone(m); if (m.tipo === "cede") return setImmediate(() => figma.ui.onmessage({ tipo: "cedido", n: m.n })); ventana.push(m); mundo.alMandar(m); } },
     getNodeById() { no("in getNodeById: Cannot call with documentAccess: dynamic-page. Use getNodeByIdAsync"); }, getNodeByIdAsync: async (i) => { const n = todos.get(i); return n && !n.removed ? n : null; },
     createFrame: () => { const n = nace(new N("FRAME", "Frame 1")); n._.fills = solido("#FFFFFF"); return n; }, createText: () => nace(new N("TEXT", "Text", 40, 15)), createRectangle: () => nace(new N("RECTANGLE", "Rectangle 1")), createEllipse: () => nace(new N("ELLIPSE", "Ellipse 1")), createSection: () => nace(new N("SECTION", "Section 1")),
@@ -59,6 +59,7 @@ export function simula({ sinAsyncFunction, sinDeshacer } = {}) {
     variable: (name, h) => { if (!cols.length) cols.push({ id: "c1", name: "Colores", modes: [{ modeId: "m1", name: "Base" }], variableIds: [] }); const v = { id: "v" + (vars.length + 1), name, resolvedType: "COLOR", valuesByMode: { m1: { ...rgb(h), a: 1 } } }; vars.push(v); cols[0].variableIds.push(v.id); return v; },
     foto: () => firma(guarda()), panel: () => ventana.filter((m) => m.tipo === "panel").at(-1), fin: (i) => ventana.find((m) => m.tipo === "fin" && m.id === i),
     dile: (m) => figma.ui.onmessage(m),
+    emite: (e, d) => { for (const f of oyentesFigma.get(e) || []) f(d); },
     async hasta(f, que = "algo") { for (let i = 0; i < 2500; i++) { const v = f(); if (v) return v; await new Promise((ok) => setTimeout(ok, 1)); } throw new Error("nunca llegó: " + que); },
     quieto: () => new Promise((ok) => setTimeout(ok, 60)),
     async orden(accion, datos, id = "o" + Math.random().toString(36).slice(2, 7)) { this.dile({ tipo: "orden", id, accion, datos }); const x = await this.hasta(() => this.fin(id) || (this.panel() && this.panel().tarjetas.find((t) => t.id === id)), accion); return x.tipo === "fin" ? x.r : id; },

@@ -32,13 +32,14 @@ La mayoría de las integraciones entre IA y Figma requieren planes pagos, depend
 - **Deshacer seguro de verdad:** Detecta ediciones intermedias para no pisar tu trabajo, revierte automáticamente si algo falla a medias y bloquea *Descartar / Deshacer* apenas editas algo a mano para nunca borrarte tu propio avance.
 - **Rápido y sin dependencias:** Node.js puro (`>= 20`), cliente loopback sobre `node:net`, servidor WebSocket RFC 6455 propio y pausas adaptativas suavizadas (EWMA) medidas sobre archivos reales de 17.500 capas.
 
-| Capacidad | `figu` | Plugins con relay | MCP oficial de Figma |
+| Capacidad | `figu` | TalkToFigma / figwright | MCP oficial de Figma |
 |---|:---:|:---:|:---:|
-| Funciona en el plan gratis (Starter) de Figma | Sí | Sí | Limitado |
-| Lee **y** escribe diseños | Sí | Sí | Casi solo lectura |
-| 100% local (sin relay externo ni canales) | Sí | No | Nube |
-| Tarjeta de aprobación antes/después + Deshacer seguro | Sí | No | N/A |
-| CLI + MCP + Skill (`Claude` / `AGY` / `OpenCode`) | Sí | Solo MCP | Solo MCP |
+| Funciona en el plan gratis (Starter) de Figma | Sí | Sí | Lecturas mensuales limitadas; escribir pide plan pago |
+| Lee **y** escribe diseños | Sí | Sí | Lectura + escritura (plan pago) |
+| Sin relay aparte ni códigos de canal manuales | Sí | No (TalkToFigma) / Sí (figwright) | Nube |
+| Tarjeta humana de antes/después en cada escritura | **Sí** | No | No |
+| Deshacer seguro que se bloquea si editas a mano | **Sí** | No | N/A |
+| CLI + MCP compacto (10 tools) + Skill | **Sí** | Solo MCP (40–150+ tools) | Solo MCP |
 | Dependencias npm en runtime | **0** | Varias | Cloud |
 
 ---
@@ -153,10 +154,12 @@ Con el plugin abierto, pídele lo que quieras (*“revisa el contraste de esta p
 
 | IA | Configuración MCP |
 |---|---|
-| **Claude Code** | `claude mcp add figma-universal -- figu mcp` |
-| **Antigravity (`agy`)** | En `~/.gemini/config/mcp_config.json`:<br>`{"mcpServers":{"figma-universal":{"command":"figu","args":["mcp"]}}}` |
-| **OpenCode** | En `opencode.json`:<br>`{"mcp":{"servers":{"figma-universal":{"type":"local","command":["figu","mcp"]}}}}` |
+| **Claude Code** | `claude mcp add --scope user figma-universal -- figu mcp` |
+| **Antigravity (`agy`)** | Fusiona dentro de `mcpServers` en `~/.gemini/config/mcp_config.json`:<br>`"figma-universal": {"command": "figu", "args": ["mcp"]}` |
+| **OpenCode** | Fusiona dentro de `mcp.servers` en `~/.config/opencode/opencode.json`:<br>`"figma-universal": {"type": "local", "command": ["figu", "mcp"]}` |
 | **Otro cliente MCP** | Comando: `figu`, argumentos: `["mcp"]`, transporte: `stdio` |
+
+**Comprobación rápida:** con el plugin abierto, pídele a tu IA *"resume el archivo abierto en Figma"* — debería listar tus marcos, componentes y variables.
 
 ---
 
@@ -171,7 +174,7 @@ Con el plugin abierto, pídele lo que quieras (*“revisa el contraste de esta p
 - **No pisa tu trabajo:** Si alguien edita el archivo mientras la tarjeta espera, recalcula el antes/después y te pide revisar de nuevo.
 - **Comprobación real:** Relee cada propiedad escrita en Figma y avisa con `comprobado: false` si algo no quedó igual (por ejemplo, `x` dentro de Auto Layout).
 - **Reversión automática:** Si un lote o programa falla a mitad de camino, deshace lo que alcanzó y comprueba que todo volvió atrás.
-- **Bloqueo ante ediciones humanas:** Apenas editas algo a mano en Figma, *Descartar* y *Deshacer* se bloquean para que nunca borren tus cambios.
+- **Bloqueo ante ediciones humanas:** Apenas editas manualmente una capa o estilo en Figma (`nodechange` / `stylechange`), *Descartar* y *Deshacer* se bloquean para no borrar tu trabajo. *(Nota: la API de plugins de Figma no emite evento por ediciones manuales de variables.)*
 - **Modo directo opcional:** **Aplicar sin preguntar** solo lo puedes activar tú desde la ventana del plugin y se apaga solo al cerrarlo.
 
 ---
@@ -246,7 +249,7 @@ Medido en vivo sobre un archivo real de **17.500 capas** en Figma Desktop (`figm
 ## Seguridad
 
 - Escucha solo en `127.0.0.1` y `::1` en el puerto `38473` (y falla si `::1` está ocupado por otro proceso).
-- Clave aleatoria local (`0600`) en `~/.figma-mcp-universal/clave`; el cliente siempre valida `/salud` antes de enviar la clave.
+- Autenticación mutua: clave aleatoria local (`0600`) en `~/.figma-mcp-universal/clave`; el cliente valida `/salud` antes de enviar `Bearer`, y el plugin usa desafío **HMAC-SHA256 mutuo** (nunca envía la clave en claro ni obedece órdenes antes de verificar al puente).
 - Rechaza peticiones desde páginas web (`Origin`, `Sec-Fetch-Site`, `Host` no local) y exige User-Agent de Figma Desktop / `figma-linux` en WebSocket.
 - El plugin no tiene acceso a internet (solo `ws://localhost:38473`).
 - El registro (`registro.txt`) guarda solo acción, estado y duración — nunca contenido de diseños ni claves.

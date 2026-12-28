@@ -1,5 +1,5 @@
 // Puente local: recibe órdenes por HTTP (figu o MCP) y se las pasa al plugin por WebSocket. Solo escucha en este computador.
-import http from "node:http"; import { timingSafeEqual, randomUUID } from "node:crypto"; import { appendFileSync, statSync, renameSync } from "node:fs"; import { join } from "node:path";
+import http from "node:http"; import { timingSafeEqual, randomUUID, randomBytes, createHmac } from "node:crypto"; import { appendFileSync, statSync, renameSync } from "node:fs"; import { join } from "node:path";
 import { acepta } from "./ws.js"; import { clave, PUERTO, DATOS, huella, VERSION, VERSION_PLUGIN } from "./comun.js";
 const HUELLA = huella(), CLAVE = clave(), LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]), GUARDA = 200;
 const LECTURA = new Set(["leer", "resumen", "foto", "revisar", "ver"]);
@@ -9,7 +9,9 @@ const desconectados = new Map(); // sesión -> timer de suelta
 const servidores = [];
 const REG = join(DATOS, "registro.txt");
 function anota(t) { try { try { if (statSync(REG).size > 1e6) renameSync(REG, REG + ".1"); } catch {} appendFileSync(REG, new Date().toISOString() + " " + t + "\n", { mode: 0o600 }); } catch {} } // acción y resultado, nunca contenido
-const misma = (a) => { if (!CLAVE || typeof a !== "string") return false; const x = Buffer.from(a), y = Buffer.from(CLAVE); return x.length === y.length && timingSafeEqual(x, y); };
+const hmac = (t) => createHmac("sha256", CLAVE).update(t).digest("hex");
+const igualSeguro = (a, b) => { if (!b || typeof a !== "string") return false; const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+const misma = (a) => igualSeguro(a, CLAVE);
 const anfitrion = (h) => { const m = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(String(h || "").toLowerCase()); return !!m && LOCAL.has(m[1]); };
 const DE_FIGMA = /(?:^|\s)(?:Figma|figma-linux)\/\d/; // una página web no puede falsificar su User-Agent (idea de figwright, MIT)
 const falla = (codigo, texto, extra) => ({ ok: false, error: { codigo, texto, ...extra } });
@@ -36,10 +38,15 @@ function delPlugin(p, m) {
 function suelta(sesion) {
   desconectados.delete(sesion);
   if (plugins.has(sesion)) return;
-  for (const o of ordenes.values()) if (o.sesion === sesion && !o.r) {
-    const lee = LECTURA.has(o.accion); o.estado = "perdida";
-    o.r = falla("DESCONECTADO", lee ? "Se cerró el plugin antes de responder." : "Se cortó la conexión con el plugin antes de saber el resultado. Mira cómo quedó en Figma antes de repetir.");
-    avisa(o);
+  for (const o of ordenes.values()) {
+    if (o.sesion !== sesion) continue;
+    if (!o.r) {
+      const lee = LECTURA.has(o.accion); o.estado = "perdida";
+      o.r = falla("DESCONECTADO", lee ? "Se cerró el plugin antes de responder." : "Se cortó la conexión con el plugin antes de saber el resultado. Mira cómo quedó en Figma antes de repetir.");
+      avisa(o);
+    } else if (o.estado === "por_confirmar") {
+      o.estado = "desconectado"; // la tarjeta ya no existe en Figma: no debe bloquear actualizar el puente
+    }
   }
 }
 function elige(archivo) {
@@ -64,14 +71,17 @@ function esperaPlugin(ms, cerrado) {
     if (cerrado && cerrado.onClose) cerrado.onClose(f);
   });
 }
-async function orden({ accion, datos, archivo, espera, esperaPlugin: ms }, res) {
+async function orden({ id: idCliente, accion, datos, archivo, espera, esperaPlugin: ms }, res) {
+  const id = typeof idCliente === "string" && /^[a-z0-9_-]{4,32}$/i.test(idCliente) ? idCliente : randomUUID().slice(0, 8);
+  if (ordenes.has(id)) return aguarda(ordenes.get(id), espera, res); // idempotente: nunca se duplica una orden ya recibida
   let clienteCerro = false;
   const cerr = () => clienteCerro;
   cerr.onClose = (f) => res.once("close", () => { if (!res.writableEnded) { clienteCerro = true; f(); } });
   if (!plugins.size) { const x = Math.max(ms || 0, Date.now() - seFue < 5000 ? 4000 : 0); if (x) await esperaPlugin(Math.min(x, 15000), cerr); } // Figma recarga el plugin solo cuando cambia: vuelve en un segundo
   if (clienteCerro) return null;
+  if (ordenes.has(id)) return aguarda(ordenes.get(id), espera, res);
   const p = elige(archivo); if (p.ok === false) return p;
-  const id = randomUUID().slice(0, 8), lee = LECTURA.has(accion), o = { id, accion, archivo: p.archivo, sesion: p.sesion, estado: "enviada", t: Date.now(), oyentes: [] };
+  const o = { id, accion, archivo: p.archivo, sesion: p.sesion, estado: "enviada", t: Date.now(), oyentes: [] };
   ordenes.set(id, o); for (const [k, v] of ordenes) { if (ordenes.size <= GUARDA) break; if (v.r && v.estado !== "por_confirmar") ordenes.delete(k); }
   p.con.manda({ tipo: "orden", id, accion, datos: datos || {}, vence: Date.now() + 60000 }); // se manda una sola vez: nunca se reintenta
   return aguarda(o, espera, res);
@@ -134,11 +144,18 @@ function sube(req, socket, resto) {
   socket.on("error", () => {}); // un corte brusco no puede botar el puente
   const o = req.headers.origin, bien = req.url === "/plugin" && !!req.headers["sec-websocket-key"] && anfitrion(req.headers.host) && (o === undefined || (["null", "https://www.figma.com"].includes(o) && DE_FIGMA.test(req.headers["user-agent"] || "")));
   if (!bien) { anota(`conexión rechazada: origen ${String(o).slice(0, 80)}, ${String(req.headers["user-agent"]).slice(0, 200)}`); socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
-  let p = null, con = null; const plazo = setTimeout(() => { if (!p && con) con.echa(4000); }, 5000);
+  let p = null, con = null, reto = null, nonceCli = null; const plazo = setTimeout(() => { if (!p && con) con.echa(4000); }, 5000);
   con = acepta(req, socket, resto, {
     alMensaje(m) {
       if (p) return delPlugin(p, m);
-      if (!m || typeof m !== "object" || m.tipo !== "hola" || !misma(m.clave)) { anota("clave incorrecta"); return con.echa(4001); }
+      if (!m || typeof m !== "object") { anota("clave incorrecta"); return con.echa(4001); }
+      if (m.tipo === "saludo" && typeof m.nonce === "string" && m.nonce.length >= 8 && m.nonce.length <= 128 && !reto) {
+        nonceCli = m.nonce; reto = randomBytes(16).toString("hex");
+        return con.manda({ tipo: "reto", reto, sello: hmac("srv:" + nonceCli + ":" + reto) });
+      }
+      const okHmac = reto && typeof m.prueba === "string" && igualSeguro(m.prueba, hmac("cli:" + nonceCli + ":" + reto));
+      const okDirecta = !reto && misma(m.clave);
+      if (m.tipo !== "hola" || (!okHmac && !okDirecta)) { anota("clave incorrecta"); return con.echa(4001); }
       clearTimeout(plazo);
       const sid = String(m.sesion || randomUUID().slice(0, 8));
       const tDesc = desconectados.get(sid); if (tDesc) { clearTimeout(tDesc); desconectados.delete(sid); }

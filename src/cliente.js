@@ -75,11 +75,27 @@ export async function enciende() {
   return { ok: true };
 }
 
-async function llama(ruta, datos) {
+const LECTURA = new Set(["leer", "resumen", "foto", "revisar", "ver"]);
+const nuevoId = () => (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6)).padEnd(8, "0").slice(0, 8);
+
+async function llama(ruta, datos, { reintenta = true } = {}) {
   try { return await pide(ruta, datos); }
   catch (e) {
     if (!verificadoAt) throw e;
     verificadoAt = 0; // el puente pudo haberse reiniciado mientras la sesión MCP estaba abierta
+    if (!reintenta) {
+      // Solo reintentamos si la conexión ni siquiera pudo abrirse (ECONNREFUSED: el puente estaba caído).
+      // Si se cortó después de conectar, el puente pudo ya haber enviado la orden a Figma: nunca se duplica.
+      if (e && e.code === "ECONNREFUSED") {
+        const ok = await enciende(); if (!ok.ok) return ok;
+        return pide(ruta, datos);
+      }
+      if (datos && datos.id) {
+        const s = await salud();
+        if (s && s.figu) return pide("/espera", { orden: datos.id, espera: datos.espera });
+      }
+      throw e;
+    }
     const ok = await enciende(); if (!ok.ok) return ok;
     return pide(ruta, datos);
   }
@@ -88,6 +104,7 @@ export async function estado() { const e = await enciende(); return e.ok ? llama
 export async function orden(accion, datos, { archivo, espera } = {}) {
   const e = await enciende(); if (!e.ok) return e;
   // Si el puente recién partió, el plugin se está reconectando: el puente lo espera un momento antes de mandar la orden, que va una sola vez.
-  return llama("/orden", { accion, datos, archivo, espera, esperaPlugin: e.nuevo ? 12000 : 0 });
+  const id = nuevoId(), lee = LECTURA.has(accion);
+  return llama("/orden", { id, accion, datos, archivo, espera, esperaPlugin: e.nuevo ? 12000 : 0 }, { reintenta: lee });
 }
 export const espera = async (id, segundos) => { const e = await enciende(); return e.ok ? llama("/espera", { orden: id, espera: segundos }) : e; };

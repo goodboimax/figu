@@ -27,11 +27,15 @@ function respirador(base = 250, tope = 2500, mult = 5) {
     if (sigue) sigue();
   };
 }
+let saltos = 0, skipBase = false;
 async function conSalto(ocultas, fn) {
-  if (ocultas) return fn();
-  const prev = figma.skipInvisibleInstanceChildren;
-  figma.skipInvisibleInstanceChildren = true;
-  try { return await fn(); } finally { figma.skipInvisibleInstanceChildren = prev; }
+  if (ocultas) {
+    const prev = figma.skipInvisibleInstanceChildren;
+    figma.skipInvisibleInstanceChildren = false;
+    try { return await fn(); } finally { figma.skipInvisibleInstanceChildren = saltos > 0 ? true : prev; }
+  }
+  if (saltos++ === 0) { skipBase = figma.skipInvisibleInstanceChildren; figma.skipInvisibleInstanceChildren = true; }
+  try { return await fn(); } finally { if (--saltos === 0) figma.skipInvisibleInstanceChildren = skipBase; }
 }
 
 // ---------- leer ----------
@@ -397,14 +401,22 @@ function creaFigmaDePrograma(t) {
 // ---------- vigilar el archivo ----------
 // Mientras corre una orden, los avisos son de ella. Fuera de eso, son ediciones de la persona: desde ahí ya no se ofrece deshacer.
 let observa = null, ultimoAviso = 0; const paginas = new Set();
-function alCambiar(e) {
-  const propios = e.nodeChanges.filter((c) => c.origin !== "REMOTE"); if (!propios.length) return; // lo de otras personas no entra en nuestro deshacer
-  ultimoAviso = Date.now();
-  if (observa) { for (const c of propios) { const id = c.id || c.node.id; (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id); } return; }
+function marcaEdicionHumana() {
   let toco = false;
   for (const t of tarjetas) if (t.puedeDeshacer) { t.puedeDeshacer = undefined; toco = true; }
   if (porConfirmar && !porConfirmar.trabada) { porConfirmar.trabada = true; porConfirmar.nota = "Editaste el archivo después de ejecutarlo. Descartar borraría también eso, así que ya no se puede: consérvalo, o deshaz a mano con Ctrl+Z."; toco = true; }
   if (toco) panel();
+}
+function alCambiar(e) {
+  const propios = e.nodeChanges.filter((c) => c.origin !== "REMOTE"); if (!propios.length) return; // lo de otras personas no entra en nuestro deshacer
+  ultimoAviso = Date.now();
+  if (observa) { for (const c of propios) { const id = c.id || c.node.id; (c.type === "CREATE" ? observa.creadas : c.type === "DELETE" ? observa.borradas : observa.cambiadas).add(id); } return; }
+  marcaEdicionHumana();
+}
+function alCambiarEstilo(e) {
+  if (e && Array.isArray(e.styleChanges) && !e.styleChanges.some((c) => c.origin !== "REMOTE")) return;
+  ultimoAviso = Date.now();
+  if (!observa) marcaEdicionHumana();
 }
 function vigila() { const p = figma.currentPage; if (!paginas.has(p.id)) { paginas.add(p.id); p.on("nodechange", alCambiar); } }
 const cuantos = () => ({ creadas: observa.creadas.size, borradas: observa.borradas.size, cambiadas: [...observa.cambiadas].filter((x) => !observa.creadas.has(x)).length });
@@ -447,7 +459,7 @@ async function corre(t, registro) {
 const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada"];
 function panel() {
   while (tarjetas.length > MAX_TARJETAS) { const i = tarjetas.findIndex((t) => !["lista", "corriendo", "por_confirmar"].includes(t.estado)); if (i < 0) break; tarjetas.splice(i, 1); }
-  manda({ tipo: "panel", directo, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") v.lineas = t.lineas.slice(0, 200); } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
+  manda({ tipo: "panel", directo, ocupado, archivo: figma.root.name, pagina: figma.currentPage.name, version: VERSION, tarjetas: tarjetas.map((t) => { const v = {}; for (const k of VISTA) if (t[k] !== undefined) v[k] = t[k]; if (t.lineas) { v.total = t.lineas.length; if (t.estado === "lista") { const borra = t.lineas.filter((l) => l.que === "borra"); v.borrados = borra.length; v.lineas = borra.length ? [...borra, ...t.lineas.filter((l) => l.que !== "borra")] : t.lineas; } } else if (!["lista", "corriendo"].includes(t.estado)) t.fn = t.datos = t.cache = undefined; return v; }).reverse() });
 }
 const fin = (t, r) => { if (t.respondida) return; t.respondida = true; manda({ tipo: "fin", id: t.id, r }); };
 const error = (e, t) => ({ ok: false, error: { codigo: e.codigo || "FALLO", texto: e.message || String(e), donde: t && t.fn && !e.codigo ? donde(e, t.fn.desfase) : undefined, extra: e.extra } });
@@ -592,6 +604,7 @@ async function atiende(o) {
 figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
 figma.skipInvisibleInstanceChildren = false;
 figma.on("currentpagechange", () => { vigila(); panel(); });
+try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
 vigila();
 figma.ui.onmessage = (m) => {
   if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
