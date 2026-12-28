@@ -7,10 +7,18 @@ Thank you for your interest in contributing! `figu` is designed to stay **small,
 ```bash
 git clone https://github.com/goodboimax/figu.git
 cd figu
+npm run lint
 npm test
 ```
 
 No `npm install` is required — the project has **zero runtime or dev dependencies** and runs on Node.js 20+.
+
+If you edit the Figma plugin logic, edit the modular source files in `plugin/src/*.js` and rebuild `plugin/code.js`:
+
+```bash
+npm run build:plugin
+npm run lint && npm test
+```
 
 To test changes against your local Figma Desktop installation:
 

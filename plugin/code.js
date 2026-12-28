@@ -1,3 +1,6 @@
+// Archivo generado por scripts/arma-plugin.js desde plugin/src/*.js — edita los módulos en plugin/src/ y corre `npm run build:plugin`.
+
+// === 00-base.js ===
 // Figma MCP Universal: lo que corre dentro de Figma.
 // Recibe órdenes por la ventana (ui.html). Leer es libre; todo lo que escribe pasa por una tarjeta que aprieta la persona.
 const VERSION = "0.1.0";
@@ -35,6 +38,7 @@ async function conSalto(ocultas, fn) {
   try { return await fn(); } finally { if (ocultas) saltosNo--; else saltosSi--; ajustaSalto(); }
 }
 
+// === 01-leer.js ===
 // ---------- leer ----------
 const red = (v) => Math.round(v * 100) / 100;
 const hex = (c) => "#" + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -226,6 +230,7 @@ async function foto(d) {
   return { fotos };
 }
 
+// === 02-cambios.js ===
 // ---------- cambios declarados: se sabe el antes y el después ----------
 const CREA = ["marco", "texto", "rectangulo", "elipse", "svg", "copia", "instancia", "componente", "seccion"];
 const ORDEN = { crear: 1, como: 1, dentroDe: 1, indice: 1, svg: 1, de: 1, borrar: 1, id: 1 };
@@ -371,6 +376,7 @@ async function volvioTodo(t) { // ¿está como antes de tocarlo?
   return true;
 }
 
+// === 03-programas.js ===
 // ---------- programas: no se sabe de antemano qué tocan ----------
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const PARAMS = ["figma", "datos", "ayuda", "console"];
@@ -460,6 +466,7 @@ async function corre(t, registro) {
   }
 }
 
+// === 04-tarjetas.js ===
 // ---------- tarjetas ----------
 const VISTA = ["id", "tipo", "titulo", "detalle", "estado", "nota", "pistas", "resumen", "puedeDeshacer", "trabada"];
 function panel() {
@@ -603,36 +610,7 @@ async function masivo(d, cache) {
   return l;
 }
 
-// ---------- mensajes ----------
-const LECTURA = { leer: lee, resumen, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
-let turno = Promise.resolve();
-async function atiende(o) {
-  try {
-    if (LECTURA[o.accion]) manda({ tipo: "fin", id: o.id, r: { ok: true, resultado: await LECTURA[o.accion](o.datos || {}) } });
-    else if (["cambios", "codigo", "masivo"].includes(o.accion)) await prepara(o);
-    else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
-  } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
-}
-figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
-figma.skipInvisibleInstanceChildren = false;
-figma.on("currentpagechange", () => { vigila(); panel(); });
-try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
-vigila();
-figma.ui.onmessage = (m) => {
-  if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
-  if (m.tipo === "hola") return panel();
-  if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
-  if (m.tipo === "orden") {
-    if (m.vence && Date.now() > m.vence) return manda({ tipo: "fin", id: m.id, r: { ok: false, error: { codigo: "VENCIDA", texto: "La orden llegó tarde y no se ejecutó." } } });
-    if (LECTURA[m.accion]) atiende(m); else turno = turno.then(() => atiende(m));
-    return;
-  } // leer no hace fila detrás de un programa largo; vence se revisa al llegar, no tras esperar en turno
-  const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
-  if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
-  if (ocupado) return;
-  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
-};
-
+// === 05-revisor.js ===
 // ---------- revisor de diseño ----------
 // Solo avisa. Contraste según WCAG 2.2 AA (1.4.3) y zonas táctiles (2.5.8). Lo que no se puede medir va a “revisar”, nunca a “falla”.
 const lum = (c) => { const f = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
@@ -736,3 +714,34 @@ async function revisa(d) {
   return { revisado: raiz.name, total, falla: r.falla, revisar: r.revisar, aviso: r.aviso };
 }
 const esAncestro = (a, n) => { let q = n.parent; while (q) { if (q === a) return true; q = q.parent; } return false; };
+
+// === 06-mensajes.js ===
+// ---------- mensajes ----------
+const LECTURA = { leer: lee, resumen, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
+let turno = Promise.resolve();
+async function atiende(o) {
+  try {
+    if (LECTURA[o.accion]) manda({ tipo: "fin", id: o.id, r: { ok: true, resultado: await LECTURA[o.accion](o.datos || {}) } });
+    else if (["cambios", "codigo", "masivo"].includes(o.accion)) await prepara(o);
+    else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
+  } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
+}
+figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
+figma.skipInvisibleInstanceChildren = false;
+figma.on("currentpagechange", () => { vigila(); panel(); });
+try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
+vigila();
+figma.ui.onmessage = (m) => {
+  if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
+  if (m.tipo === "hola") return panel();
+  if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
+  if (m.tipo === "orden") {
+    if (m.vence && Date.now() > m.vence) return manda({ tipo: "fin", id: m.id, r: { ok: false, error: { codigo: "VENCIDA", texto: "La orden llegó tarde y no se ejecutó." } } });
+    if (LECTURA[m.accion]) atiende(m); else turno = turno.then(() => atiende(m));
+    return;
+  } // leer no hace fila detrás de un programa largo; vence se revisa al llegar, no tras esperar en turno
+  const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
+  if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
+  if (ocupado) return;
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+};

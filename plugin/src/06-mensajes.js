@@ -1,0 +1,29 @@
+// ---------- mensajes ----------
+const LECTURA = { leer: lee, resumen, foto, revisar: (d) => revisa(d), ver: async (d) => { const l = await nodos([].concat(d.id)); figma.currentPage.selection = l; figma.viewport.scrollAndZoomIntoView(l); return { seleccion: l.map((n) => n.id) }; } };
+let turno = Promise.resolve();
+async function atiende(o) {
+  try {
+    if (LECTURA[o.accion]) manda({ tipo: "fin", id: o.id, r: { ok: true, resultado: await LECTURA[o.accion](o.datos || {}) } });
+    else if (["cambios", "codigo", "masivo"].includes(o.accion)) await prepara(o);
+    else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
+  } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
+}
+figma.showUI(__html__, { width: 340, height: 460, themeColors: true });
+figma.skipInvisibleInstanceChildren = false;
+figma.on("currentpagechange", () => { vigila(); panel(); });
+try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
+vigila();
+figma.ui.onmessage = (m) => {
+  if (m.tipo === "cedido") { const f = cedidos.get(m.n); cedidos.delete(m.n); if (f) f(); return; }
+  if (m.tipo === "hola") return panel();
+  if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
+  if (m.tipo === "orden") {
+    if (m.vence && Date.now() > m.vence) return manda({ tipo: "fin", id: m.id, r: { ok: false, error: { codigo: "VENCIDA", texto: "La orden llegó tarde y no se ejecutó." } } });
+    if (LECTURA[m.accion]) atiende(m); else turno = turno.then(() => atiende(m));
+    return;
+  } // leer no hace fila detrás de un programa largo; vence se revisa al llegar, no tras esperar en turno
+  const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
+  if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
+  if (ocupado) return;
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+};

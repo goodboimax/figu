@@ -32,6 +32,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "build:plugin": "node scripts/arma-plugin.js",
+    "lint": "node scripts/lint.js",
     "test": "node --test"
   }
 }
