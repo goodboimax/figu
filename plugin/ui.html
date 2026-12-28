@@ -1,47 +1,74 @@
 <!doctype html><html lang="es"><meta charset="utf-8"><style>
+:root{color-scheme:dark;--bg:#0d0e11;--surf:#15171c;--ctrl:#1f232c;--ctrl-h:#292f3b;--bd:rgba(255,255,255,.09);--bd-s:rgba(255,255,255,.18);--tx:#f3f4f6;--tx2:#9ba1ae;--tx3:#6d7482;--brand:#2563eb;--brand-h:#3b82f6;--ok:#22c55e;--err:#ef4444;--warn:#f59e0b;--r:12px}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;font:13px/1.45 Inter,system-ui,sans-serif;color:var(--figma-color-text,#111);background:var(--figma-color-bg,#fff)}
-header{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;padding:12px 16px;background:var(--figma-color-bg,#fff);border-bottom:1px solid var(--figma-color-border,#ddd)}
-#luz{width:9px;height:9px;border-radius:50%;background:#c4352a;flex:none}.ok #luz{background:#1c7945}
-#txt{flex:1;font-weight:600}
-main{padding:14px 16px 20px}p{margin:0}.sec{color:var(--figma-color-text-secondary,#5c5c5c)}
-#modo,#seguirBox{display:flex;gap:8px;align-items:flex-start;cursor:pointer}#modo input,#seguirBox input{margin:2px 0 0;width:15px;height:15px;flex:none}
-.controles{display:grid;gap:8px;margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--figma-color-bg-secondary,#f6f6f6)}
-#vacio{padding:26px 0;text-align:center}
-.t{padding:14px 0;border-top:1px solid var(--figma-color-border,#ddd)}.t:first-child{border-top:0;padding-top:2px}
-.t h2{font-size:13px;margin:0;font-weight:700}.t.vieja h2{font-weight:500}
-.nota{margin-top:6px;font-weight:500}
-ul{list-style:none;margin:10px 0 0;padding:0;max-height:210px;overflow:auto}
-li{padding:6px 4px;border-top:1px solid var(--figma-color-border,#eee);overflow-wrap:anywhere;border-radius:6px}li:first-child{border:0}
-li.clic{cursor:pointer}li.clic:hover{background:var(--figma-color-bg-secondary,#f5f5f5)}
-li b{font-weight:600}del{color:var(--figma-color-text-secondary,#5c5c5c)}ins{text-decoration:none;font-weight:600}
-.m{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid var(--figma-color-border,#999);vertical-align:-1px;margin-right:4px}
-.vis{margin-top:10px;border:1px solid var(--figma-color-border,#ddd);border-radius:10px;overflow:hidden;background:var(--figma-color-bg-secondary,#f5f5f5)}
-.vis-caja{position:relative;cursor:pointer;line-height:0;background:repeating-conic-gradient(#0001 0 25%,transparent 0 50%) 0/12px 12px}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+::selection{background:rgba(59,130,246,.35);color:#fff}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:99px}::-webkit-scrollbar-track{background:transparent}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:9px;padding:12px 14px;background:rgba(13,14,17,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--bd)}
+#luz{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none;box-shadow:0 0 0 3px rgba(239,68,68,.18)}.ok #luz{background:var(--ok);box-shadow:0 0 0 3px rgba(34,197,94,.2)}
+#txt{flex:1;font-weight:600;font-size:12.5px;letter-spacing:-.01em}
+main{padding:12px 14px 20px;display:grid;gap:12px}p{margin:0}.sec{color:var(--tx2);font-size:12px}
+.controles{display:grid;gap:2px;padding:6px;border-radius:var(--r);background:var(--surf);border:1px solid var(--bd)}
+#modo,#seguirBox{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 9px;border-radius:8px;cursor:pointer;transition:background .15s ease}
+#modo:hover,#seguirBox:hover{background:rgba(255,255,255,.04)}
+#modo span,#seguirBox span{flex:1;min-width:0}#modo b,#seguirBox b{font-weight:600;font-size:12.5px;display:block;color:var(--tx)}
+.sw{position:relative;flex:none;width:34px;height:20px;order:2}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw i{display:block;width:100%;height:100%;border-radius:99px;background:#2b303c;border:1px solid var(--bd-s);transition:background .16s ease,border-color .16s ease}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#d1d5db;transition:transform .16s cubic-bezier(.2,.8,.2,1),background .16s ease}
+.sw input:checked+i{background:var(--brand);border-color:var(--brand-h)}
+.sw input:checked+i::after{transform:translateX(14px);background:#fff}
+.sw input:focus-visible+i{outline:2px solid #60a5fa;outline-offset:2px}
+#vacio{padding:28px 16px;text-align:center;border-radius:var(--r);background:var(--surf);border:1px dashed var(--bd-s);display:grid;gap:6px;justify-items:center}
+#vacio svg{color:var(--tx3);margin-bottom:4px}#vacio p{color:var(--tx2)}#ayuda{color:var(--tx3);font-size:11.5px}
+#lista{display:grid;gap:10px}
+.t{padding:13px;border-radius:var(--r);background:var(--surf);border:1px solid var(--bd);display:grid;gap:8px}
+.t.vieja{opacity:.76}.t.vieja:hover{opacity:1}
+.t-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.t h2{font-size:13.5px;line-height:1.3;margin:0;font-weight:650;letter-spacing:-.01em;color:var(--tx)}.t.vieja h2{font-weight:550;color:#d1d5db}
+.pill{flex:none;font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--ctrl);color:var(--tx2);border:1px solid var(--bd)}
+.pill.ok{background:rgba(34,197,94,.14);color:#86efac;border-color:rgba(34,197,94,.28)}
+.pill.wait{background:rgba(59,130,246,.16);color:#93c5fd;border-color:rgba(59,130,246,.32)}
+.pill.err{background:rgba(239,68,68,.15);color:#fca5a5;border-color:rgba(239,68,68,.3)}
+.nota{font-size:12px;font-weight:500;color:#fde68a;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);padding:7px 9px;border-radius:8px}
+ul{list-style:none;margin:0;padding:0;max-height:200px;overflow:auto;border:1px solid var(--bd);border-radius:9px;background:#101216}
+li{padding:7px 9px;border-top:1px solid var(--bd);overflow-wrap:anywhere;font-size:12px}li:first-child{border:0}
+li.clic{cursor:pointer;transition:background .12s ease}li.clic:hover{background:rgba(255,255,255,.05)}
+li b{font-weight:600;color:var(--tx)}del{color:var(--tx3);text-decoration-color:rgba(255,255,255,.28)}ins{text-decoration:none;font-weight:600;color:#93c5fd}
+.del-tag{color:#fca5a5;font-weight:600}
+.m{display:inline-block;width:10px;height:10px;border-radius:3px;border:1px solid rgba(255,255,255,.25);vertical-align:-1px;margin-right:4px}
+.vis{border:1px solid var(--bd-s);border-radius:10px;overflow:hidden;background:#090a0d}
+.vis-caja{position:relative;cursor:pointer;line-height:0;background:repeating-conic-gradient(rgba(255,255,255,.04) 0 25%,transparent 0 50%) 0/12px 12px}
 .vis-caja img{display:block;width:100%;max-height:190px;object-fit:contain;user-select:none;pointer-events:none}
 .vis-antes{position:absolute;inset:0;width:100%;height:100%;clip-path:inset(0 50% 0 0)}
-.vis-linea{position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--figma-color-bg-brand,#0b6bcb);pointer-events:none;box-shadow:0 0 0 1px #fff9}
-.vis-tag{position:absolute;top:6px;font:600 10px/1 Inter,system-ui,sans-serif;padding:3px 6px;border-radius:99px;background:#000a;color:#fff;pointer-events:none}
-.vis-tag.a{left:6px}.vis-tag.d{right:6px}
-.vis-bar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--figma-color-bg,#fff);border-top:1px solid var(--figma-color-border,#eee)}
-.vis-bar input[type=range]{flex:1;accent-color:var(--figma-color-bg-brand,#0b6bcb);margin:0}
-.vis-bar button{min-height:26px;padding:0 9px;font-size:11px;border-radius:6px}
-.tour{display:flex;align-items:center;gap:6px;margin-top:10px;padding:6px 8px;border-radius:8px;background:var(--figma-color-bg-secondary,#f5f5f5)}
-.tour .tour-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-.tour button{min-height:26px;padding:0 8px;font-size:12px;border-radius:6px}
-details{margin-top:9px}summary{cursor:pointer}pre{margin:8px 0 0;padding:10px;max-height:190px;overflow:auto;border-radius:8px;background:var(--figma-color-bg-secondary,#f5f5f5);font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.b{display:flex;gap:8px;margin-top:12px}button{font:inherit;font-weight:600;min-height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--figma-color-border,#bbb);background:none;color:inherit;cursor:pointer}
-button.p{flex:1;background:var(--figma-color-bg-brand,#0b6bcb);color:var(--figma-color-text-onbrand,#fff);border-color:transparent}button:disabled{opacity:.5;cursor:default}
-button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--figma-color-text,#111);outline-offset:2px}
-.barra{height:4px;border-radius:2px;margin-top:10px;background:var(--figma-color-bg-secondary,#eee);overflow:hidden}.barra i{display:block;height:100%;background:var(--figma-color-text,#111);width:20%}
+.vis-linea{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#60a5fa;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.vis-tag{position:absolute;top:7px;font:600 10px/1 Inter,system-ui,sans-serif;padding:4px 7px;border-radius:99px;background:rgba(13,14,17,.82);color:#f3f4f6;border:1px solid rgba(255,255,255,.14);pointer-events:none}
+.vis-tag.a{left:7px}.vis-tag.d{right:7px}
+.vis-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#12141a;border-top:1px solid var(--bd)}
+.vis-bar input[type=range]{flex:1;accent-color:var(--brand-h);margin:0;cursor:ew-resize}
+.vis-bar button{min-height:26px;padding:0 10px;font-size:11.5px;border-radius:7px}
+.tour{display:flex;align-items:center;gap:6px;padding:6px;border-radius:9px;background:#101216;border:1px solid var(--bd)}
+.tour .tour-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--tx2);padding:0 4px}
+.tour button{min-height:26px;padding:0 9px;font-size:12px;border-radius:7px}
+details{margin:0}summary{cursor:pointer;font-size:12px;color:var(--tx2);user-select:none}summary:hover{color:var(--tx)}
+pre{margin:7px 0 0;padding:10px;max-height:180px;overflow:auto;border-radius:8px;background:#0b0c0f;border:1px solid var(--bd);color:#d1d5db;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.b{display:flex;gap:8px;margin-top:2px}
+button{font:inherit;font-weight:600;font-size:12.5px;min-height:34px;padding:0 13px;border-radius:8px;border:1px solid var(--bd-s);background:var(--ctrl);color:var(--tx);cursor:pointer;transition:background .14s ease,border-color .14s ease,transform .08s ease}
+button:hover:not(:disabled){background:var(--ctrl-h);border-color:rgba(255,255,255,.28)}
+button:active:not(:disabled){transform:translateY(.5px)}
+button.p{flex:1;background:var(--brand);color:#fff;border-color:rgba(255,255,255,.14)}
+button.p:hover:not(:disabled){background:var(--brand-h);border-color:rgba(255,255,255,.24)}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.barra{height:5px;border-radius:99px;background:#20242e;overflow:hidden}.barra i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#60a5fa);width:20%;transition:width .18s ease}
 </style>
 <header id="cab"><span id="luz"></span><span id="txt" role="status">Conectando…</span><button id="otra" hidden>Conectar</button></header>
 <main><div class="controles">
-<label id="seguirBox"><input type="checkbox" id="seguir"><span><b>Seguir en vivo (Spotlight)</b><br><span class="sec">La cámara sigue lo que tu IA construye.</span></span></label>
-<label id="modo"><input type="checkbox" id="directo"><span><b>Aplicar sin preguntar</b><br><span class="sec">Dura hasta que cierres el plugin.</span></span></label>
+<label id="seguirBox"><span><b>Seguir en vivo (Spotlight)</b><span class="sec">La cámara sigue lo que tu IA construye</span></span><span class="sw"><input type="checkbox" id="seguir"><i></i></span></label>
+<label id="modo"><span><b>Aplicar sin preguntar</b><span class="sec">Dura hasta que cierres el plugin</span></span><span class="sw"><input type="checkbox" id="directo"><i></i></span></label>
 </div>
 <div id="lista" aria-live="polite"></div>
-<div id="vacio" class="sec"><p>Aquí aparecen los cambios que prepare tu IA.</p><p id="ayuda"></p></div></main>
+<div id="vacio" class="sec"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 12l2 2 4-4"/></svg><p>Aquí aparecen los cambios que prepare tu IA.</p><p id="ayuda"></p></div></main>
 <script>
 const CLAVE = "__CLAVE__", PUERTO = 38473, $ = (s) => document.querySelector(s), al = (m) => parent.postMessage({ pluginMessage: m }, "*");
 let ws = null, vivo = false, E = null, intento = 0, reloj = null, avances = {}, codigos = {}, visuales = {}, focoIdx = {}, abiertos = new Set(), expandidos = new Set();
@@ -155,8 +182,13 @@ function vistaTour(t) {
 }
 function boton(t, id, texto, tipo, p, no) { const b = el("button", p ? "p" : "", texto); b.disabled = !!no; b.onclick = () => { b.disabled = true; al({ tipo, id }); }; return b; }
 function tarjeta(t) {
-  const d = el("section", "t" + (["lista", "corriendo", "por_confirmar"].includes(t.estado) ? "" : " vieja")); d.dataset.id = t.id; d.append(el("h2", "", t.titulo));
-  if (t.estado !== "lista") d.append(el("p", "sec", NOMBRE[t.estado]));
+  const d = el("section", "t" + (["lista", "corriendo", "por_confirmar"].includes(t.estado) ? "" : " vieja")); d.dataset.id = t.id;
+  const hd = el("div", "t-head"); hd.append(el("h2", "", t.titulo));
+  if (t.estado !== "lista") {
+    const cls = t.estado === "hecho" ? " ok" : ["corriendo", "por_confirmar"].includes(t.estado) ? " wait" : t.estado === "fallo" ? " err" : "";
+    hd.append(el("span", "pill" + cls, NOMBRE[t.estado]));
+  }
+  d.append(hd);
   if (t.detalle && t.estado === "lista") d.append(el("p", "sec", t.detalle));
   if (t.resumen) { const r = t.resumen, x = [r.creadas && plural(r.creadas, "capa nueva", "capas nuevas"), r.cambiadas && plural(r.cambiadas, "cambiada", "cambiadas"), r.borradas && plural(r.borradas, "borrada", "borradas")].filter(Boolean); if (x.length) d.append(el("p", "sec", "Detecté " + x.join(", ") + ".")); }
   if (visuales[t.id] && ["por_confirmar", "hecho"].includes(t.estado)) d.append(vistaVisual(visuales[t.id]));
