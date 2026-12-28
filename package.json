@@ -1,0 +1,37 @@
+{
+  "name": "figma-mcp-universal",
+  "version": "0.1.0",
+  "description": "Local, zero-dependency CLI and MCP bridge to read, review, and edit Figma with human-in-the-loop approval cards.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/goodboimax/figu.git"
+  },
+  "homepage": "https://github.com/goodboimax/figu#readme",
+  "bugs": {
+    "url": "https://github.com/goodboimax/figu/issues"
+  },
+  "keywords": [
+    "figma",
+    "mcp",
+    "model-context-protocol",
+    "figma-plugin",
+    "cli",
+    "claude-code",
+    "antigravity",
+    "opencode",
+    "design-systems",
+    "accessibility"
+  ],
+  "bin": {
+    "figu": "bin/figu.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

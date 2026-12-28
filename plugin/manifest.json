@@ -1,0 +1,14 @@
+{
+  "name": "Figma MCP Universal",
+  "id": "figma-mcp-universal",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "devAllowedDomains": ["ws://localhost:38473"],
+    "reasoning": "Se conecta solo con el programa figu que corre en este mismo computador."
+  }
+}
