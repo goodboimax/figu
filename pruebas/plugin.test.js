@@ -162,7 +162,7 @@ test("conSalto concurrente restaura skipInvisibleInstanceChildren a false (inclu
   assert.equal(m.figma.skipInvisibleInstanceChildren, false);
   const [a, b, c] = await Promise.all([
     m.orden("leer", { id: "pagina", tipo: ["TEXT"] }),
-    m.orden("leer", { id: "pagina", ocultas: true }),
+    m.orden("leer", { id: "pagina", tipo: ["TEXT"], ocultas: true }),
     m.orden("resumen"),
   ]);
   assert.equal(a.ok, true); assert.equal(b.ok, true); assert.equal(c.ok, true);
@@ -175,6 +175,32 @@ test("conSalto concurrente restaura skipInvisibleInstanceChildren a false (inclu
   assert.equal(m.fin(pid).r.resultado, false, "un programa nunca corre con skipInvisibleInstanceChildren en true");
   assert.equal(m.figma.skipInvisibleInstanceChildren, false);
   await m.aprieta(pid, "descarta", "descartado").catch(() => {});
+});
+
+test("un cambio que falla sin escribir nada nunca deshace la última edición humana", async () => {
+  const m = base();
+  m.texto.y = 777; // edición previa de la persona
+  const id = await m.orden("cambios", { cambios: [{ id: m.boton.id, opacidad: 0.5 }] });
+  m.rompe((n, k) => k === "opacity");
+  await m.aprieta(id, "aplica", "fallo");
+  m.rompe(null);
+  assert.equal(m.texto.y, 777, "no debe deshacer ediciones previas de la persona si no escribió nada");
+});
+
+test("programa que accede a otra página no vigilada pide confirmar, y si falla tras stylechange deshace", async () => {
+  const m = base();
+  const otra = new m.N("PAGE", "Otra"); otra.id = "0:2"; m.todos.set("0:2", otra); m.figma.root.children.push(otra);
+  const lejano = m.pon("FRAME", "Lejano", { w: 50, h: 50 }, otra);
+  const id = await programa(m, `const n = await figma.getNodeByIdAsync("${lejano.id}"); n.x = 12; return n.id`);
+  assert.equal(de(m, id).estado, "por_confirmar", "tocar nodo de otra página no vigilada debe pedir confirmar");
+  await m.aprieta(id, "descarta", "descartado");
+  // Programa que emite stylechange y luego falla debe intentar deshacer (revertido !== undefined)
+  const pFail = await m.orden("codigo", { codigo: "await ayuda.respira(); throw new Error('boom')" });
+  m.dile({ tipo: "aplica", id: pFail });
+  await m.hasta(() => de(m, pFail) && de(m, pFail).estado === "corriendo", "corriendo fail");
+  m.emite("stylechange", { styleChanges: [{ type: "STYLE_PROPERTY_CHANGE", origin: "LOCAL" }] });
+  await m.hasta(() => m.fin(pFail), "fin pFail");
+  assert.equal(m.fin(pFail).r.error.revertido, true, "si cambió estilos antes de fallar debe deshacer");
 });
 
 test("panel pone borrados primero, entrega >200 cambios y no trunca texto ni svg al crear", async () => {

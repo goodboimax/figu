@@ -177,8 +177,38 @@ test("un servidor ajeno o impostor que miente figu:true en /salud nunca recibe l
   try {
     const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), "estado"], { env: { ...env, FIGU_PUERTO: String(ajenoPuerto) }, cwd: CASA });
     let s = ""; p.stdout.on("data", (d) => (s += d)); const c = await new Promise((ok) => p.on("close", ok));
-    assert.equal(c, 1); assert.equal(JSON.parse(s).error.codigo, "PUERTO"); assert.equal(vioClave, false, "un impostor en /salud nunca debe recibir Authorization");
+    assert.equal(c, 1); const j = JSON.parse(s); assert.equal(j.error.codigo, "PUERTO"); assert.match(j.error.texto, /versión anterior|sin firma/i); assert.equal(vioClave, false, "un impostor en /salud nunca debe recibir Authorization");
   } finally { srv.close(); }
+});
+test("M3: una orden por_confirmar huérfana pasa a desconectado cuando cae el plugin", async () => {
+  const casa3 = mkdtempSync(join(tmpdir(), "figu-m3-")), p3 = PUERTO + 114;
+  const env3 = { ...process.env, FIGU_CASA: casa3, FIGU_PUERTO: String(p3), FIGU_SUELTA_MS: "150" };
+  const run3 = (args, ent) => new Promise((ok) => { const p = spawn(process.execPath, [join(RAIZ, "bin/figu.js"), ...args], { env: env3, cwd: casa3 }); let s = ""; p.stdout.on("data", (d) => (s += d)); if (ent !== undefined) p.stdin.end(ent); p.on("close", (c) => ok({ c, s, j: (() => { try { return JSON.parse(s); } catch { return null; } })() })); });
+  await run3(["instalar"]); await run3(["estado"]);
+  const k3 = readFileSync(join(casa3, ".figma-mcp-universal/clave"), "utf8").trim();
+  const m = simula();
+  const ws = new WebSocket("ws://localhost:" + p3 + "/plugin", { headers: { origin: "null", "user-agent": "Figma/125.0" } });
+  const nonce = "m3nonce123456789";
+  await new Promise((ok) => {
+    ws.addEventListener("open", () => ws.send(JSON.stringify({ tipo: "saludo", nonce })));
+    ws.addEventListener("message", ({ data }) => {
+      const msg = JSON.parse(data);
+      if (msg.tipo === "reto") return ws.send(JSON.stringify({ tipo: "hola", prueba: createHmac("sha256", k3).update("cli:" + nonce + ":" + msg.reto).digest("hex"), sesion: "s-m3", archivo: "M3", pagina: "P1", version: VER }));
+      if (msg.tipo === "bienvenido") return ok();
+      if (msg.tipo === "orden") m.dile(msg);
+    });
+  });
+  m.alMandar = (x) => { if (["fin", "decision", "lista"].includes(x.tipo) && ws.readyState === 1) ws.send(JSON.stringify(x)); };
+  const pOrd = run3(["codigo", "-", "--espera", "5"], "figma.createFrame(); return 1");
+  const t = await listo(m); m.dile({ tipo: "aplica", id: t.id });
+  const rOrd = await pOrd; assert.equal(rOrd.j.estado, "por_confirmar");
+  ws.close();
+  await new Promise((ok) => setTimeout(ok, 350));
+  const est = await run3(["estado"]);
+  const ord = est.j.ordenes.find((o) => o.orden === rOrd.j.orden);
+  assert.equal(ord.estado, "desconectado", "la orden huérfana debe pasar a desconectado tras soltar el plugin");
+  await new Promise((ok) => { const q = http.request({ host: "127.0.0.1", port: p3, path: "/cierra", method: "POST", headers: { authorization: "Bearer " + k3 } }, (res) => { res.resume(); res.on("end", ok); }); q.on("error", ok); q.end(); });
+  rmSync(casa3, { recursive: true, force: true });
 });
 test("POST /orden con el mismo id es idempotente y nunca llega dos veces al plugin", async () => {
   const m = await abre(); let recibidas = 0;

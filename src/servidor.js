@@ -169,7 +169,7 @@ function sube(req, socket, resto) {
       if (p && plugins.get(p.sesion) === p) {
         plugins.delete(p.sesion); seFue = Date.now(); anota("plugin desconectado");
         const prev = desconectados.get(p.sesion); if (prev) clearTimeout(prev);
-        const t = setTimeout(() => suelta(p.sesion), 20000); t.unref(); desconectados.set(p.sesion, t);
+        const t = setTimeout(() => suelta(p.sesion), Number(process.env.FIGU_SUELTA_MS) || 20000); t.unref(); desconectados.set(p.sesion, t);
       }
     },
   });

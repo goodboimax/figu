@@ -280,7 +280,7 @@ Measured live on a real **17,500-layer** Figma Desktop file (`figma-linux`, Node
 
 | Workload | Result | Notes |
 |---|---:|---|
-| Cold CLI (`figu estado`) | **68 ms** | Pure `node:net` client + zero-crypto startup (blank `node` floor: 39 ms) |
+| Cold CLI (`figu estado`) | **~70 ms** | Pure `node:net` client (blank `node` floor: 39 ms) |
 | Warm MCP (`figma_estado`) | **1.2 ms** | Persistent `stdio` + cached bridge verification |
 | Page component scan (`resumen`) | **10 ms** | 7.9× faster via `skipInvisibleInstanceChildren = true` |
 | Search 3,665 text nodes across 17,500 layers | **1.39 s** | Down from 2.11 s (`--campos texto` + `ruta` cache + adaptive yielding) |
@@ -292,7 +292,7 @@ Measured live on a real **17,500-layer** Figma Desktop file (`figma-linux`, Node
 ## Security Model
 
 - **Loopback only:** The bridge binds strictly to `127.0.0.1` and `::1` on port `38473` (refusing to start if `::1` is already occupied by another process).
-- **Mutual authentication & per-machine secret:** A 48-char random key is created atomically (`0600`) in `~/.figma-mcp-universal/clave`. HTTP clients probe `/salud` before sending `Authorization: Bearer <key>`, and the plugin WebSocket performs a mutual **HMAC-SHA256 challenge-response** — never sending the raw key or accepting any command before verifying the bridge.
+- **Mutual authentication & per-machine secret:** A 48-char random key is created atomically (`0600`) in `~/.figma-mcp-universal/clave`. HTTP clients verify an HMAC-SHA256 challenge on `/salud?n=<nonce>` before sending `Authorization: Bearer <key>`, and the plugin WebSocket performs a mutual **HMAC-SHA256 challenge-response** — never sending the raw key or accepting any command before verifying the bridge.
 - **Browser & DNS-rebinding defense:** HTTP rejects non-local `Host`, any `Origin`, and cross-site `Sec-Fetch-Site`. WebSocket `/plugin` requires local `Host` and, when an `Origin` header is present, requires `null` / `https://www.figma.com` plus a Figma Desktop / `figma-linux` User-Agent.
 - **Zero-internet plugin:** `plugin/manifest.json` restricts `networkAccess` to `ws://localhost:38473` only.
 - **Privacy-preserving logs:** `~/.figma-mcp-universal/registro.txt` records only action names, status codes, and durations — never design content or keys.

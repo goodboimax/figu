@@ -311,11 +311,12 @@ const huella = (l) => JSON.stringify(l.map((x) => [x.i, x.que, x.id, x.campo, x.
 async function ejecutaCambios(t) {
   const refs = {}, cache = t.cache || new Map(), cede = respirador(300, 2500, 5);
   const da = async (id) => (String(id)[0] === "$" ? refs[id] : nodo(id, cache));
-  t.creadas = []; t.escrito = [];
+  t.creadas = []; t.escrito = []; t.toco = false;
   for (let i = 0; i < t.lista.length; i++) {
     const c = t.lista[i]; if ((i & 15) === 0) await cede();
     let n;
     if (c.crear) {
+      t.toco = true;
       if (c.crear === "marco") n = figma.createFrame(); else if (c.crear === "rectangulo") n = figma.createRectangle(); else if (c.crear === "elipse") n = figma.createEllipse(); else if (c.crear === "seccion") n = figma.createSection();
       else if (c.crear === "texto") { await cargaLetra({ family: "Inter", style: "Regular" }); n = figma.createText(); }
       else if (c.crear === "svg") n = figma.createNodeFromSvg(c.svg);
@@ -324,10 +325,10 @@ async function ejecutaCambios(t) {
       else n = figma.createComponentFromNode(await da(c.de));
       t.creadas.push(n.id); if (c.como) refs[c.como] = n;
     } else n = await da(c.id);
-    if (c.borrar) { const id = n.id; n.remove(); t.escrito.push({ id, campo: "capa" }); continue; }
-    if (c.dentroDe) { const p = await da(c.dentroDe); p.appendChild(n); t.escrito.push({ id: n.id, campo: "padre", despues: p.id }); }
-    if (c.indice !== undefined) { const idx = Math.min(c.indice, n.parent.children.length); n.parent.insertChild(idx, n); t.escrito.push({ id: n.id, campo: "indice", despues: Math.min(idx, n.parent.children.length - 1) }); }
-    for (const k of Object.keys(CAMPOS)) if (k in c) { if (!sirve(n, k)) throw new Falla("DATO_MALO", n.name + " no tiene “" + k + "”."); await CAMPOS[k].pone(n, c[k]); t.escrito.push({ id: n.id, campo: k, despues: Array.isArray(c[k]) ? c[k].join(" ") : c[k] }); }
+    if (c.borrar) { t.toco = true; const id = n.id; n.remove(); t.escrito.push({ id, campo: "capa" }); continue; }
+    if (c.dentroDe) { const p = await da(c.dentroDe); t.toco = true; p.appendChild(n); t.escrito.push({ id: n.id, campo: "padre", despues: p.id }); }
+    if (c.indice !== undefined) { t.toco = true; const idx = Math.min(c.indice, n.parent.children.length); n.parent.insertChild(idx, n); t.escrito.push({ id: n.id, campo: "indice", despues: Math.min(idx, n.parent.children.length - 1) }); }
+    for (const k of Object.keys(CAMPOS)) if (k in c) { if (!sirve(n, k)) throw new Falla("DATO_MALO", n.name + " no tiene “" + k + "”."); t.toco = true; await CAMPOS[k].pone(n, c[k]); t.escrito.push({ id: n.id, campo: k, despues: Array.isArray(c[k]) ? c[k].join(" ") : c[k] }); }
   }
   const creados = {}; for (const k in refs) creados[k] = refs[k].id;
   return creados;
@@ -385,11 +386,15 @@ const ESCONDIDO = /createVariable|setValueForMode|(add|rename|remove)Mode|create
 // Un programa recibe figma sin lo que maneja el plugin. Evita accidentes; no es una barrera contra código malicioso.
 const TAPADO = { ui: undefined, showUI: () => {}, closePlugin: () => {}, commitUndo: () => {}, triggerUndo: () => { throw new Error("Deshacer lo maneja el plugin."); } };
 const RIESGO_ESCONDIDO = new Set(["variables", "createPaintStyle", "createTextStyle", "createEffectStyle", "createGridStyle", "getLocalPaintStylesAsync", "getLocalTextStylesAsync", "getLocalEffectStylesAsync", "getLocalGridStylesAsync", "getStyleByIdAsync", "getStyleById", "setCurrentPageAsync", "loadAllPagesAsync", "createPage", "root"]);
+const paginaDe = (n) => { let p = n; while (p && p.type !== "PAGE") p = p.parent; return p && p.type === "PAGE" ? p : null; };
+const revisaPagina = (t, n) => { const p = paginaDe(n); if (p && !paginas.has(p.id)) t.escondido = true; return n; };
 function creaFigmaDePrograma(t) {
   return new Proxy({}, {
     get: (_, k) => {
       if (k in TAPADO) return TAPADO[k];
       if (RIESGO_ESCONDIDO.has(k)) t.escondido = true;
+      if (k === "getNodeByIdAsync") return async (id) => revisaPagina(t, await figma.getNodeByIdAsync(id));
+      if (k === "getNodeById") return (id) => revisaPagina(t, figma.getNodeById(id));
       return typeof figma[k] === "function" ? figma[k].bind(figma) : figma[k];
     },
     set: (_, k, v) => { if (k in TAPADO) return true; figma[k] = v; return true; },
@@ -441,7 +446,7 @@ async function corre(t, registro) {
   const cede = respirador(300, 2500, 5);
   const sigue = () => { if (t.cancelado) throw new Falla("CANCELADO", "La persona lo canceló"); };
   const ayuda = {
-    nodo, letras, color, pinturas, respira: () => cede(sigue),
+    nodo: async (id, c) => revisaPagina(t, await nodo(id, c)), letras, color, pinturas, respira: () => cede(sigue),
     pon: async (n, campos) => { for (const k of Object.keys(campos)) { if (!CAMPOS[k]) throw new Error("No conozco el campo " + k); await CAMPOS[k].pone(n, campos[k]); } return n; },
     svg: (texto, padre, x, y) => { const n = figma.createNodeFromSvg(texto); if (padre) padre.appendChild(n); if (x !== undefined) n.x = x; if (y !== undefined) n.y = y; return n; },
     pide: (ok, texto) => { if (!ok) throw new Falla("NO_CALZA", texto || "No se cumple una condición previa."); },
@@ -474,7 +479,7 @@ async function aplica(t) { // la persona apretó Aplicar o Ejecutar
     return panel();
   }
   ocupado = t.titulo; t.estado = "corriendo"; t.nota = undefined; ultima(null); manda({ tipo: "avance", id: t.id, v: 0, texto: "" }); panel(); await respira();
-  try { await (t.tipo === "cambios" ? aplicaCambios(t) : ejecutaPrograma(t)); }
+  try { await conSalto(true, () => (t.tipo === "cambios" ? aplicaCambios(t) : ejecutaPrograma(t))); }
   catch (e) { t.estado = "fallo"; t.nota = e.message + MEDIAS; fin(t, error(e)); }
   finally { observa = null; ocupado = null; t.cache = undefined; panel(); }
 }
@@ -494,7 +499,8 @@ async function aplicaCambios(t) {
   empieza(); let creados;
   try { creados = await ejecutaCambios(t); }
   catch (e) {
-    const volvio = (await volvioTodo(t)) || (await deshaz(t)); // si no alcanzó a cambiar nada, no se deshace: se llevaría lo último de la persona
+    const tocoAlgo = t.toco || (t.escrito && t.escrito.length) || (t.creadas && t.creadas.length) || (observa && (observa.creadas.size || observa.borradas.size || observa.cambiadas.size));
+    const volvio = !tocoAlgo || (await volvioTodo(t)) || (await deshaz(t)); // si no alcanzó a cambiar nada, no se deshace: se llevaría lo último de la persona
     figma.commitUndo(); t.estado = "fallo"; t.nota = e.message + (volvio ? " No quedó ningún cambio." : MEDIAS);
     const r = error(e); r.error.revertido = volvio; return fin(t, r);
   }
@@ -521,7 +527,8 @@ async function ejecutaPrograma(t) {
     await asienta();
     if (t.cancelado) throw new Falla("CANCELADO", "La persona lo canceló");
   } catch (e) {
-    await asienta(); const c = cuantos(), vio = c.creadas + c.borradas + c.cambiadas; let nota = " No detecté cambios en esta página.", volvio;
+    await asienta(); if (observa && observa.estilos) t.escondido = true;
+    const c = cuantos(), vio = c.creadas + c.borradas + c.cambiadas; let nota = " No detecté cambios en esta página.", volvio;
     if (soltado) { volvio = false; nota = MEDIAS; }
     else if (vio || t.escondido) { recuerda(t); volvio = await deshaz(t); nota = volvio ? " Deshice lo que alcanzó a hacer." : MEDIAS; }
     figma.commitUndo(); t.estado = "fallo"; t.nota = e.message + "." + nota; const x = error(e, t); x.error.revertido = volvio; x.detectado = c; x.registro = registro; return fin(t, x);
@@ -537,20 +544,24 @@ async function decide(t, conserva) {
   if (porConfirmar !== t || ocupado) return;
   ocupado = t.titulo; panel();
   try {
-    await asienta(); if (!conserva && t.trabada) return; // alcanzó a llegar una edición de la persona
-    let bien = true; if (conserva) figma.commitUndo(); else bien = await deshaz(t);
-    t.estado = conserva ? "hecho" : bien ? "descartado" : "por_confirmar"; t.nota = !bien ? "No volvió todo a como estaba. Míralo y usa Ctrl+Z, o consérvalo." : conserva ? undefined : SIN_VER(t);
-    if (bien) { porConfirmar = null; if (conserva && !t.trabada) ultima(t); t.trabada = undefined; } else t.trabada = true;
-    manda({ tipo: "decision", id: t.id, estado: t.estado });
+    await conSalto(true, async () => {
+      await asienta(); if (!conserva && t.trabada) return; // alcanzó a llegar una edición de la persona
+      let bien = true; if (conserva) figma.commitUndo(); else bien = await deshaz(t);
+      t.estado = conserva ? "hecho" : bien ? "descartado" : "por_confirmar"; t.nota = !bien ? "No volvió todo a como estaba. Míralo y usa Ctrl+Z, o consérvalo." : conserva ? undefined : SIN_VER(t);
+      if (bien) { porConfirmar = null; if (conserva && !t.trabada) ultima(t); t.trabada = undefined; } else t.trabada = true;
+      manda({ tipo: "decision", id: t.id, estado: t.estado });
+    });
   } finally { ocupado = null; panel(); }
 }
 async function deshaceUltima(t) {
   if (ocupado || porConfirmar) return;
   ocupado = t.titulo; panel();
   try {
-    await asienta(); if (!t.puedeDeshacer) return;
-    const bien = await deshaz(t); ultima(null); t.estado = bien ? "deshecho" : "hecho"; t.nota = bien ? SIN_VER(t) : "No volvió todo a como estaba. Míralo y usa Ctrl+Z.";
-    manda({ tipo: "decision", id: t.id, estado: t.estado });
+    await conSalto(true, async () => {
+      await asienta(); if (!t.puedeDeshacer) return;
+      const bien = await deshaz(t); ultima(null); t.estado = bien ? "deshecho" : "hecho"; t.nota = bien ? SIN_VER(t) : "No volvió todo a como estaba. Míralo y usa Ctrl+Z.";
+      manda({ tipo: "decision", id: t.id, estado: t.estado });
+    });
   } finally { ocupado = null; panel(); }
 }
 function rechaza(t) { if (t.estado !== "lista") return; t.estado = "rechazado"; fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir." } }); panel(); }
@@ -563,7 +574,7 @@ async function prepara(o) {
     if (o.accion === "masivo" ? d.que === "color" : necesitaVars(d.cambios)) await cargaVariables();
     t.tipo = "cambios";
     t.lista = o.accion === "masivo" ? await masivo(d, cache) : d.cambios;
-    t.lineas = await planea(t.lista, cache);
+    t.lineas = await conSalto(true, () => planea(t.lista, cache));
     t.cache = cache; t.recienPlaneado = true;
     if (o.accion === "masivo" && !d.titulo) t.titulo = "Cambiar " + d.que + " “" + corta(String(d.de), 30) + "” por “" + corta(String(d.a), 30) + "”";
   }

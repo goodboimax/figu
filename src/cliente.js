@@ -41,7 +41,8 @@ export async function salud() {
     const n = randomBytes(16).toString("hex");
     const j = await pide("/salud?n=" + n, undefined, 1500);
     const esperado = createHmac("sha256", clave()).update("salud:" + n).digest("hex");
-    return j && typeof j === "object" && j.figu === true && igualHex(j.sello, esperado) ? j : { ajeno: true };
+    if (j && typeof j === "object" && j.figu === true) return igualHex(j.sello, esperado) ? j : { ajeno: true, viejo: !j.sello };
+    return { ajeno: true };
   } catch (e) {
     if (e && (e.ajeno || e instanceof SyntaxError || e.code === "ETIMEDOUT")) return { ajeno: true };
     return null;
@@ -52,7 +53,7 @@ export async function enciende() {
   const h = huella();
   if (verificadoAt && Date.now() - verificadoAt < 5000 && verificadoHuella === h) return { ok: true };
   let s = await salud();
-  if (s && s.ajeno) return falla("PUERTO", "Otro programa está usando el puerto " + PUERTO + ".");
+  if (s && s.ajeno) return falla("PUERTO", s.viejo ? "El puerto " + PUERTO + " responde sin firma (puede ser un puente de una versión anterior de figu u otro programa). Cierra ese proceso o reinicia el computador y vuelve a intentar." : "Otro programa está usando el puerto " + PUERTO + ".");
   if (s && s.huella !== h) { // quedó encendida una versión anterior
     const e = await pide("/estado", undefined, 2000).catch(() => null);
     if (e && e.ordenes && e.ordenes.some((o) => ["enviada", "esperando_a_la_persona", "corriendo", "por_confirmar"].includes(o.estado))) { verificadoAt = Date.now(); verificadoHuella = h; return { ok: true }; }

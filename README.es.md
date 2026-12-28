@@ -237,7 +237,7 @@ Medido en vivo sobre un archivo real de **17.500 capas** en Figma Desktop (`figm
 
 | Operación | Tiempo medido | Notas |
 |---|---:|---|
-| `figu estado` (CLI frío) | **68 ms** | Cliente `node:net` sin `node:crypto` en el arranque (piso vacío de Node: 39 ms) |
+| `figu estado` (CLI frío) | **~70 ms** | Cliente `node:net` sin `node:http` (piso vacío de Node: 39 ms) |
 | `figma_estado` (MCP persistente) | **1,2 ms** | `stdio` persistente + caché de verificación del puente |
 | Escaneo de componentes (`resumen`) | **10 ms** | 7,9× más rápido con `skipInvisibleInstanceChildren = true` |
 | Buscar 3.665 textos en 17.500 capas | **1,39 s** | Bajó desde 2,11 s (`--campos texto` + caché de rutas + pausas adaptativas) |
@@ -249,7 +249,7 @@ Medido en vivo sobre un archivo real de **17.500 capas** en Figma Desktop (`figm
 ## Seguridad
 
 - Escucha solo en `127.0.0.1` y `::1` en el puerto `38473` (y falla si `::1` está ocupado por otro proceso).
-- Autenticación mutua: clave aleatoria local (`0600`) en `~/.figma-mcp-universal/clave`; el cliente valida `/salud` antes de enviar `Bearer`, y el plugin usa desafío **HMAC-SHA256 mutuo** (nunca envía la clave en claro ni obedece órdenes antes de verificar al puente).
+- Autenticación mutua: clave aleatoria local (`0600`) en `~/.figma-mcp-universal/clave`; el cliente verifica un desafío **HMAC-SHA256** en `/salud?n=<nonce>` antes de enviar `Bearer`, y el plugin usa desafío **HMAC-SHA256 mutuo** (nunca envía la clave en claro ni obedece órdenes antes de verificar al puente).
 - Rechaza peticiones desde páginas web (`Origin`, `Sec-Fetch-Site`, `Host` no local) y exige User-Agent de Figma Desktop / `figma-linux` en WebSocket.
 - El plugin no tiene acceso a internet (solo `ws://localhost:38473`).
 - El registro (`registro.txt`) guarda solo acción, estado y duración — nunca contenido de diseños ni claves.
