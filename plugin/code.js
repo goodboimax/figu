@@ -686,7 +686,7 @@ async function ejecutaPrograma(t) {
   fin(t, { ok: true, estado: t.estado, resultado: r, detectado: c, nota: t.nota, registro: registro.length ? registro : undefined, ms: Date.now() - t0 });
 }
 function ultima(t) { for (const x of tarjetas) x.puedeDeshacer = undefined; if (t) t.puedeDeshacer = true; }
-async function decide(t, conserva, motivo) {
+async function decide(t, conserva) {
   if (porConfirmar !== t || ocupado) return;
   ocupado = t.titulo; panel();
   try {
@@ -695,8 +695,7 @@ async function decide(t, conserva, motivo) {
       let bien = true; if (conserva) figma.commitUndo(); else bien = await deshaz(t);
       t.estado = conserva ? "hecho" : bien ? "descartado" : "por_confirmar"; t.nota = !bien ? "No volvió todo a como estaba. Míralo y usa Ctrl+Z, o consérvalo." : conserva ? undefined : SIN_VER(t);
       if (bien) { porConfirmar = null; if (conserva && !t.trabada) ultima(t); t.trabada = undefined; } else t.trabada = true;
-      const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
-      manda({ tipo: "decision", id: t.id, estado: t.estado, ...(m ? { motivo: m } : {}) });
+      manda({ tipo: "decision", id: t.id, estado: t.estado });
     });
   } finally { ocupado = null; panel(); }
 }
@@ -711,13 +710,7 @@ async function deshaceUltima(t) {
     });
   } finally { ocupado = null; panel(); }
 }
-function rechaza(t, motivo) {
-  if (t.estado !== "lista") return;
-  t.estado = "rechazado";
-  const m = typeof motivo === "string" && motivo.trim() ? motivo.trim().slice(0, 400) : undefined;
-  fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: m ? "La persona rechazó este cambio: “" + m + "”." : "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir.", ...(m ? { motivo: m } : {}) } });
-  panel();
-}
+function rechaza(t) { if (t.estado !== "lista") return; t.estado = "rechazado"; fin(t, { ok: false, error: { codigo: "RECHAZADO", texto: "La persona no quiso aplicar este cambio. Pregúntale qué prefiere antes de insistir." } }); panel(); }
 
 async function prepara(o) {
   const d = o.datos, t = { id: o.id, titulo: corta(String(d.titulo || (o.accion === "codigo" ? "Programa sin título" : "Cambios")), 90), detalle: d.detalle && corta(String(d.detalle), 400), estado: "lista" };
@@ -872,7 +865,7 @@ async function atiende(o) {
     else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
   } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
 }
-figma.showUI(__html__, { width: 360, height: 520, themeColors: true });
+figma.showUI(__html__, { width: 320, height: 420, themeColors: true });
 figma.skipInvisibleInstanceChildren = false;
 figma.on("currentpagechange", () => { vigila(); panel(); });
 try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
@@ -882,7 +875,7 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
   if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
-  if (m.tipo === "mini") { try { figma.ui.resize(360, m.v ? 52 : 520); } catch (_) {} return; }
+  if (m.tipo === "mini") { try { figma.ui.resize(320, m.v ? 44 : 420); } catch (_) {} return; }
   if (m.tipo === "enfoca") {
     const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
     Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
@@ -900,5 +893,5 @@ figma.ui.onmessage = (m) => {
   const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
   if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
   if (ocupado) return;
-  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t, m.motivo), conserva: () => decide(t, true), descarta: () => decide(t, false, m.motivo), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
 };

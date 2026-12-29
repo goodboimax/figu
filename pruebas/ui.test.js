@@ -164,9 +164,8 @@ test("ui.html: slider Antes/Después, tour Spotlight, Para nerds y motivo en No/
   botones.find((b) => /Para nerds/.test(b.textContent)).onclick();
   ui.root.querySelector("#lista").findAll((n) => n.tagName === "LI")[0].onclick();
   assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "enfoca", id: "1:2" });
-  // Escribir motivo y apretar No envía motivo al plugin
-  const inputsMotivo = ui.root.querySelector("#lista").findAll((n) => n.tagName === "INPUT" && n.className === "motivo");
-  inputsMotivo[1].value = "muy oscuro"; inputsMotivo[1].oninput();
+  // Botón No envía rechaza limpio (sin input de motivo)
+  assert.equal(ui.root.querySelector("#lista").findAll((n) => n.className === "motivo").length, 0);
   ui.root.querySelector("#lista").findAll((n) => n.tagName === "BUTTON").find((b) => b.textContent === "No").onclick();
-  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "rechaza", id: "v0", motivo: "muy oscuro" });
+  assert.deepEqual(ui.haciaPlugin.at(-1), { tipo: "rechaza", id: "v0" });
 });

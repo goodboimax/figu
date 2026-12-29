@@ -256,7 +256,7 @@ test("12. Mensajes malos no botan el puente (incluye fin con r:null)", async () 
 test("14. Un JSON con marca BOM, como los que guarda PowerShell", async () => { writeFileSync(join(CASA, "bom.json"), "\uFEFF" + '[{"id":"9:9","x":1}]'); const m = await abre(), r = await figu(["cambios", "bom.json"]); assert.equal(r.j.error.codigo, "NO_EXISTE"); await cierra(m); });
 test("esperar a la persona más de 5 segundos no corta el comando", async () => { const m = await abre(), p = figu(["cambios", "-", "--espera", "20"], JSON.stringify([{ id: m.texto.id, x: 71 }])); const t = await listo(m); await new Promise((ok) => setTimeout(ok, 6500)); m.dile({ tipo: "aplica", id: t.id }); const r = await p; assert.equal(r.c, 0, r.s); assert.equal(m.texto.x, 71); await cierra(m); });
 test("el plugin que se recarga vuelve y la orden lo espera", async () => { const m = await abre(); await cierra(m); const p = figu(["resumen"]); await new Promise((ok) => setTimeout(ok, 700)); const n = await abre("Volvió"), r = await p; assert.equal(r.c, 0, r.s); assert.equal(r.j.resultado.archivo, "Volvió"); await cierra(n); });
-test("figu tokens --formato css y espera --decision con motivo de descarte", async () => {
+test("figu tokens --formato css y espera --decision", async () => {
   const m = await abre(); m.variable("Primario", "#2563EB");
   const tk = await figu(["tokens", "--formato", "css"]);
   assert.equal(tk.c, 0, tk.s); assert.match(tk.j.resultado.css, /--primario:\s*#2563EB;/);
@@ -265,8 +265,8 @@ test("figu tokens --formato css y espera --decision con motivo de descarte", asy
   const r = await p; assert.equal(r.j.estado, "por_confirmar");
   const esp = figu(["espera", r.j.orden, "--decision", "--espera", "5"]);
   await new Promise((ok) => setTimeout(ok, 150));
-  m.dile({ tipo: "descarta", id: r.j.orden, motivo: "no calza con la marca" });
+  m.dile({ tipo: "descarta", id: r.j.orden });
   const rDec = await esp;
-  assert.equal(rDec.j.estado, "descartado"); assert.equal(rDec.j.motivo, "no calza con la marca");
+  assert.equal(rDec.j.estado, "descartado");
   await cierra(m);
 });

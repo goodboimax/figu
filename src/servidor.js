@@ -31,7 +31,7 @@ function delPlugin(p, m) {
     anota(`${o.accion} ${o.estado}${cod} ${Date.now() - o.t} ms`);
     if (LECTURA.has(o.accion) && !o.oyentes.length) setTimeout(() => ordenes.delete(o.id), 60000).unref();
   }
-  if (m.tipo === "decision") { o.estado = m.estado; if (o.r) o.r = { ...o.r, estado: m.estado, ...(m.motivo ? { motivo: m.motivo } : {}) }; }
+  if (m.tipo === "decision") { o.estado = m.estado; if (o.r) o.r = { ...o.r, estado: m.estado }; }
   avisa(o);
 }
 // Si el plugin se cerró y no vuelve, lo que estaba pendiente se da por perdido, sin repetirlo.

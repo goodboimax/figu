@@ -8,7 +8,7 @@ async function atiende(o) {
     else throw new Falla("DATO_MALO", "No conozco la acción “" + o.accion + "”.");
   } catch (e) { manda({ tipo: "fin", id: o.id, r: error(e) }); }
 }
-figma.showUI(__html__, { width: 360, height: 520, themeColors: true });
+figma.showUI(__html__, { width: 320, height: 420, themeColors: true });
 figma.skipInvisibleInstanceChildren = false;
 figma.on("currentpagechange", () => { vigila(); panel(); });
 try { figma.on("stylechange", alCambiarEstilo); } catch (_) {}
@@ -18,7 +18,7 @@ figma.ui.onmessage = (m) => {
   if (m.tipo === "hola") return panel();
   if (m.tipo === "directo") { if (!ocupado) directo = !!m.v; return panel(); }
   if (m.tipo === "seguir") { seguir = !!m.v; return panel(); }
-  if (m.tipo === "mini") { try { figma.ui.resize(360, m.v ? 52 : 520); } catch (_) {} return; }
+  if (m.tipo === "mini") { try { figma.ui.resize(320, m.v ? 44 : 420); } catch (_) {} return; }
   if (m.tipo === "enfoca") {
     const listaIds = Array.isArray(m.ids) ? m.ids : m.id ? [m.id] : [];
     Promise.all(listaIds.map((id) => figma.getNodeByIdAsync(String(id)))).then((ns) => {
@@ -36,5 +36,5 @@ figma.ui.onmessage = (m) => {
   const t = tarjetas.find((x) => x.id === m.id); if (!t) return;
   if (m.tipo === "suelta") { if (t.suelta && t.estado === "corriendo") t.suelta(); return; }
   if (ocupado) return;
-  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t, m.motivo), conserva: () => decide(t, true), descarta: () => decide(t, false, m.motivo), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
+  turno = turno.then(() => ({ aplica: () => aplica(t), rechaza: () => rechaza(t), conserva: () => decide(t, true), descarta: () => decide(t, false), deshace: () => deshaceUltima(t) }[m.tipo] || (() => {}))()).catch((e) => { ocupado = null; t.nota = e.message; panel(); });
 };
